@@ -1,0 +1,115 @@
+{
+  "name": "arthena-zap",
+  "productName": "Arthena Hub",
+  "version": "1.2.0",
+  "description": "Arthena Hub: central unificada para WhatsApp Web e Instagram Web com várias contas, CRM, notas, assistente ARTHENA, Turbo Player e downloads.",
+  "author": "JM Ads (@jorgemaster.ads)",
+  "license": "MIT",
+  "private": true,
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build:app": "electron-vite build",
+    "build": "electron-vite build && electron-builder --win",
+    "build:mac": "electron-vite build && electron-builder --mac",
+    "typecheck": "tsc --noEmit",
+    "teste": "electron-vite build && node tests/e2e/teste-e2e.mjs",
+    "teste:insta": "npm run build:app:insta && node tests/e2e/teste-e2e-insta.mjs",
+    "teste:unitarios": "node tests/unitarios/executar.mjs",
+    "dev:insta": "electron-vite dev --config electron.vite.insta.config.ts --entry out-insta/main/index.js",
+    "build:app:insta": "electron-vite build --config electron.vite.insta.config.ts",
+    "build:insta": "electron-vite build --config electron.vite.insta.config.ts && electron-builder --win --config electron-builder.insta.yml"
+  },
+  "devDependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^5.3.0",
+    "@radix-ui/react-checkbox": "^1.4.1",
+    "@radix-ui/react-dialog": "^1.3.1",
+    "@radix-ui/react-dropdown-menu": "^2.2.1",
+    "@radix-ui/react-label": "^2.1.17",
+    "@radix-ui/react-radio-group": "^1.5.1",
+    "@radix-ui/react-select": "^2.4.1",
+    "@radix-ui/react-slot": "^1.5.0",
+    "@radix-ui/react-tabs": "^1.2.1",
+    "@radix-ui/react-tooltip": "^1.4.1",
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "electron": "^44.7.0",
+    "electron-builder": "^26.15.3",
+    "electron-vite": "^5.0.0",
+    "lucide-react": "^1.56.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "sonner": "^2.0.8",
+    "tailwind-merge": "^3.7.0",
+    "tailwindcss": "^4.3.3",
+    "typescript": "^7.0.2",
+    "vite": "^7.3.7"
+  },
+  "build": {
+    "appId": "com.jmads.arthenazap",
+    "productName": "Arthena Hub",
+    "copyright": "Copyright (c) 2026 JM Ads (@jorgemaster.ads)",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "out/**/*",
+      "package.json",
+      "LICENSE"
+    ],
+    "extraResources": [
+      {
+        "from": "src/desktop/recursos",
+        "to": "recursos"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createStartMenuShortcut": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Arthena Hub",
+      "uninstallDisplayName": "Arthena Hub"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.png",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "O Arthena Hub usa o microfone só quando você grava um áudio no WhatsApp."
+      }
+    },
+    "dmg": {
+      "title": "Arthena Hub ${version}"
+    },
+    "publish": [{ "provider": "github", "owner": "JorgeMasterAds", "repo": "arthena-hub" }]
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  }
+}

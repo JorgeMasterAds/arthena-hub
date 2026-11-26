@@ -1,0 +1,40 @@
+appId: com.jmads.arthenainsta
+productName: ARTHENA Insta
+copyright: Copyright (c) 2026 JM Ads (@jorgemaster.ads)
+directories:
+  output: dist-insta
+  buildResources: build/insta
+extraMetadata:
+  name: arthena-insta
+  productName: ARTHENA Insta
+  description: "ARTHENA Insta: várias contas do Instagram no mesmo app, com player turbo, download de mídia, seguidores e estatísticas."
+  main: out-insta/main/index.js
+files:
+  - out-insta/**/*
+  - build/insta/icone.png
+  - package.json
+  - LICENSE
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: build/insta/icone.ico
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createStartMenuShortcut: true
+  createDesktopShortcut: false
+  shortcutName: ARTHENA Insta
+  uninstallDisplayName: ARTHENA Insta
+mac:
+  target:
+    - target: dmg
+      arch:
+        - universal
+  category: public.app-category.social-networking
+  icon: build/insta/icone.png
+dmg:
+  title: ARTHENA Insta ${version}
+publish: null

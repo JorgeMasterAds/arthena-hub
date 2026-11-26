@@ -1,0 +1,26 @@
+@import "../../painel/estilos.css";
+
+/* O Tailwind varre também os componentes do Zap que o painel do Insta usa (ui, efeitos) e as pastas do próprio Insta. */
+@source "../../painel/componentes";
+@source "./";
+/* Tema escuro do Arthena Hub: fundo igual ao do Instagram (#0C1014, medido na tela). O tema Claro continua o da Zap. */
+:root {
+  --background: #0c1014;
+  --foreground: #f5f5f5;
+  --card: #121212;
+  --card-foreground: #f5f5f5;
+  --popover: #1c1c1c;
+  --popover-foreground: #f5f5f5;
+  --secondary: #262626;
+  --secondary-foreground: #f5f5f5;
+  --muted: #121212;
+  --muted-foreground: #a8a8a8;
+  --accent: #262626;
+  --accent-foreground: #f5f5f5;
+  --border: #262626;
+  --input: #121212;
+  --scroll: rgba(255, 255, 255, 0.22);
+  --luz: rgba(255, 255, 255, 0.05);
+  --vidro: rgba(0, 0, 0, 0.74);
+  --aro: linear-gradient(140deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.04) 45%, rgba(255, 255, 255, 0.02));
+}
