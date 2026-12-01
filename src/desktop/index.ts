@@ -336,11 +336,12 @@ async function iniciar(): Promise<void> {
     }, 60_000);
 
     // Foto do Telegram: confere a cada minuto; atualizarFotoDoTelegram só lê quando a leitura está vencida (a cada 10 min).
-    setInterval(() => {
+    const relogioDaFotoTelegram = setInterval(() => {
       for (const conta of listarContas()) {
         if (plataformaDaConta(conta) === 'telegram') void atualizarFotoDoTelegram(conta.id);
       }
     }, 60_000);
+    app.on('before-quit', () => clearInterval(relogioDaFotoTelegram));
 
     // Criado depois do CRM e das notas; o menu de botão direito só o usa quando a pessoa clica.
     let servicoAcoesPagina: ServicoAcoesPagina | null = null;

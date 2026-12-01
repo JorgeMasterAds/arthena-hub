@@ -1,3 +1,5 @@
+> Histórico: IA, Transcrição, Agentes e servidor MCP foram removidos do app em 26/11/2026.
+
 # Arthena Hub: plano de produto e arquitetura
 
 Versão do plano: 13/10/2026. Base lida em `src/` nesta data (v1 em construção por outro agente).

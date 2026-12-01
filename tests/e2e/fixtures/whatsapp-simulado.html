@@ -94,6 +94,58 @@
         });
       });
 
+      /**
+       * Abre um grupo de exemplo com as informações do grupo abertas (gaveta à direita). A lista de participantes
+       * rola e só desenha as linhas visíveis, como o WhatsApp Web. Participantes: "Você", nomes salvos (sem número)
+       * e números fictícios (+55 00 91111-xxxx) para quem não está salvo. Devolve o total de participantes.
+       */
+      window.abrirGrupoComInfo = function (quantos, comTelefone) {
+        var titulo = document.querySelector('#main header span[title]');
+        titulo.setAttribute('title', 'Grupo Exemplo');
+        titulo.textContent = 'Grupo Exemplo';
+        var mensagem = criarLinha('message-in', '[10:00, 13/10/2026] Pessoa: ', 'Mensagem no grupo');
+        mensagem.setAttribute('data-id', 'false_120363000000000000@g.us_ABCDEF_5500900000099@c.us');
+        document.getElementById('mensagens').replaceChildren(mensagem);
+        var pessoas = [{ nome: 'Você' }];
+        for (var i = 1; i < quantos; i++) {
+          pessoas.push(i <= comTelefone
+            ? { telefone: '+55 00 91111-' + String(i).padStart(4, '0') }
+            : { nome: 'Contato Exemplo ' + i });
+        }
+        var antiga = document.querySelector('[data-testid="drawer-right"]');
+        if (antiga) antiga.remove();
+        var gaveta = document.createElement('div');
+        gaveta.setAttribute('data-testid', 'drawer-right');
+        gaveta.style.cssText = 'position:fixed;right:0;top:0;width:280px;height:100vh;background:#fff;';
+        var rolagem = document.createElement('div');
+        rolagem.style.cssText = 'overflow-y:auto;height:200px;position:relative;';
+        var miolo = document.createElement('div');
+        miolo.style.cssText = 'position:relative;height:' + (pessoas.length * 40) + 'px;';
+        rolagem.appendChild(miolo);
+        gaveta.appendChild(rolagem);
+        document.body.appendChild(gaveta);
+        function desenhar() {
+          var primeira = Math.max(0, Math.floor(rolagem.scrollTop / 40) - 1);
+          var ultima = Math.min(pessoas.length, Math.ceil((rolagem.scrollTop + 200) / 40) + 1);
+          var linhas = [];
+          for (var j = primeira; j < ultima; j++) {
+            var linha = document.createElement('div');
+            linha.setAttribute('role', 'listitem');
+            linha.style.cssText = 'position:absolute;left:0;right:0;height:40px;top:' + (j * 40) + 'px;';
+            var span = document.createElement('span');
+            var texto = pessoas[j].nome || pessoas[j].telefone;
+            span.setAttribute('title', texto);
+            span.textContent = texto;
+            linha.appendChild(span);
+            linhas.push(linha);
+          }
+          miolo.replaceChildren.apply(miolo, linhas);
+        }
+        rolagem.addEventListener('scroll', desenhar);
+        desenhar();
+        return pessoas.length;
+      };
+
       window.simularAudio = function (mime = 'audio/ogg; codecs=opus') {
         var blob = new Blob([new Uint8Array(3000)], { type: mime });
         return URL.createObjectURL(blob);

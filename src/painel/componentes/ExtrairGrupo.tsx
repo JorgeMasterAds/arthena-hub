@@ -31,6 +31,9 @@ function textoDoProgresso(progresso: ProgressoExtracaoGrupo | null): string {
   if (progresso === null) return 'Começando...';
   if (progresso.etapa === 'lendo') return `Lendo participantes: ${progresso.atual} até agora...`;
   if (progresso.etapa === 'salvar') return 'Escolha onde salvar o arquivo.';
+  if (progresso.esperaSegundos !== undefined) {
+    return `O Nexus aceita poucas chamadas por minuto. Continuo em ${progresso.esperaSegundos} s (${progresso.atual} de ${progresso.total ?? 0} feitos).`;
+  }
   return `Adicionando ao Kanban: ${progresso.atual} de ${progresso.total ?? 0}`;
 }
 
@@ -200,9 +203,13 @@ export function BotaoExtrairGrupo({ contaId }: { contaId: ContaId }) {
   const [colunaId, setColunaId] = useState('');
   const [erroKanban, setErroKanban] = useState<string | null>(null);
   const contatoRef = useRef<string | null | undefined>(undefined);
+  // Conta que o botão mostra agora: resposta de conta anterior não mexe na situação da atual.
+  const contaAtualRef = useRef(contaId);
 
   const atualizarSituacao = useCallback(async (): Promise<void> => {
-    const resultado = await resultadoSeguro(window.arthenaZap.extrairGrupo.situacao(contaId));
+    const conta = contaId;
+    const resultado = await resultadoSeguro(window.arthenaZap.extrairGrupo.situacao(conta));
+    if (contaAtualRef.current !== conta) return;
     if (resultado.ok) {
       setSituacao(resultado.dados);
       setErroSituacao(null);
@@ -214,23 +221,33 @@ export function BotaoExtrairGrupo({ contaId }: { contaId: ContaId }) {
 
   // Ao montar e quando a conta muda.
   useEffect(() => {
+    contaAtualRef.current = contaId;
     contatoRef.current = undefined;
+    setEtapa({ tipo: 'fechada' });
+    setColunas(null);
+    setErroColunas(null);
+    setErroKanban(null);
+    setProgresso(null);
     void atualizarSituacao();
-  }, [atualizarSituacao]);
+  }, [atualizarSituacao, contaId]);
 
   // Quando a conversa aberta muda (outro contato ou outro grupo), a situação é lida de novo. Lê de novo depois de um
   // instante também: as mensagens podem chegar depois do nome, e sem elas o grupo ainda não é reconhecido.
-  useEffect(
-    () =>
-      window.arthenaZap.eventos.aoMudarEstado((estado) => {
-        const contato = estado.contatoPorConta[contaId] ?? null;
-        if (contato === contatoRef.current) return;
-        contatoRef.current = contato;
-        void atualizarSituacao();
-        window.setTimeout(() => void atualizarSituacao(), 1500);
-      }),
-    [atualizarSituacao, contaId],
-  );
+  useEffect(() => {
+    let espera: number | undefined;
+    const retirar = window.arthenaZap.eventos.aoMudarEstado((estado) => {
+      const contato = estado.contatoPorConta[contaId] ?? null;
+      if (contato === contatoRef.current) return;
+      contatoRef.current = contato;
+      void atualizarSituacao();
+      window.clearTimeout(espera);
+      espera = window.setTimeout(() => void atualizarSituacao(), 1500);
+    });
+    return () => {
+      window.clearTimeout(espera);
+      retirar();
+    };
+  }, [atualizarSituacao, contaId]);
 
   // Andamento vindo do processo principal.
   useEffect(() => window.arthenaZap.extrairGrupo.aoProgresso(setProgresso), []);
@@ -241,9 +258,11 @@ export function BotaoExtrairGrupo({ contaId }: { contaId: ContaId }) {
   const ocupado = etapa.tipo === 'lendo' || etapa.tipo === 'kanban';
 
   async function carregarColunas(): Promise<void> {
+    const conta = contaId;
     setColunas(null);
     setErroColunas(null);
-    const resultado = await resultadoSeguro(window.arthenaZap.crm.colunas(contaId));
+    const resultado = await resultadoSeguro(window.arthenaZap.crm.colunas(conta));
+    if (contaAtualRef.current !== conta) return;
     if (!resultado.ok) {
       setErroColunas(resultado.erro);
       return;
@@ -253,10 +272,13 @@ export function BotaoExtrairGrupo({ contaId }: { contaId: ContaId }) {
   }
 
   async function extrair(): Promise<void> {
+    const conta = contaId;
     setProgresso(null);
     setErroKanban(null);
     setEtapa({ tipo: 'lendo' });
-    const resultado = await resultadoSeguro(window.arthenaZap.extrairGrupo.extrair(contaId));
+    const resultado = await resultadoSeguro(window.arthenaZap.extrairGrupo.extrair(conta));
+    // Conta trocada durante a leitura: o resultado é do grupo da conta anterior e não entra na tela atual.
+    if (contaAtualRef.current !== conta) return;
     setProgresso(null);
     if (!resultado.ok) {
       setEtapa({ tipo: 'fechada' });

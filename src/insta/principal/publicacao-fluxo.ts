@@ -166,22 +166,35 @@ export function criarFluxoPublicacao(deps: DepsFluxoPublicacao): FluxoPublicacao
       if (resultado === 'falhou' || esgotou) {
         encerrar();
         // Sem o campo, o endereço do arquivo vai para a área de transferência, como combinado.
-        deps.copiarTexto(pedido.caminhos[0]);
+        let copiou = true;
+        try {
+          deps.copiarTexto(pedido.caminhos[0]);
+        } catch {
+          copiou = false;
+        }
+        const textoDoAviso = mensagemDeCopia(
+          pedido.caminhos.length,
+          resultado === 'falhou'
+            ? 'Não consegui preencher o arquivo sozinho.'
+            : 'Não achei a escolha de arquivo a tempo. Confira se a conta está logada e se a tela de criar abriu.',
+        );
         avisar(
           resultado === 'falhou' ? 'falhou' : 'sem-campo',
-          mensagemDeCopia(
-            pedido.caminhos.length,
-            resultado === 'falhou'
-              ? 'Não consegui preencher o arquivo sozinho.'
-              : 'Não achei a escolha de arquivo a tempo. Confira se a conta está logada e se a tela de criar abriu.',
-          ),
+          copiou ? textoDoAviso : `${textoDoAviso} Também não consegui copiar o endereço do arquivo: copie-o à mão.`,
         );
         return;
       }
-      temporizador = setTimeout(() => void passo(), intervalo);
+      temporizador = setTimeout(rodar, intervalo);
+    };
+    // Cada volta tem captura: erro fora do esperado vira aviso na tela, não promessa solta.
+    const rodar = (): void => {
+      passo().catch(() => {
+        encerrar();
+        avisar('falhou', 'Não consegui acompanhar o preparo do arquivo. Tente de novo.');
+      });
     };
 
-    void passo();
+    rodar();
   }
 
   return {

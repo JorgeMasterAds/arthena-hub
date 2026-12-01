@@ -212,7 +212,13 @@ function carregarEsperando(conteudo: WebContents, endereco: string): Promise<voi
     }, PRAZO_PERFIL_MS);
     conteudo.on('did-finish-load', aoTerminar);
     conteudo.once('destroyed', aoFechar);
-    conteudo.loadURL(endereco).catch(() => undefined);
+    // Falha de carregamento sai na hora. ERR_ABORTED é normal quando o Instagram redireciona: aí segue a espera do fim da carga.
+    conteudo.loadURL(endereco).catch((erro: unknown) => {
+      const texto = erro instanceof Error ? erro.message : String(erro);
+      if (texto.includes('ERR_ABORTED')) return;
+      limpar();
+      rejeitar(new ErroApp(MENSAGEM_REDE, 'IG_REDE'));
+    });
   });
 }
 

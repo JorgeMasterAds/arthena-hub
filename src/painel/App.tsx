@@ -254,17 +254,20 @@ export function App() {
 
   useEffect(() => {
     if (!window.arthenaInsta) return;
-    void window.arthenaInsta.preferencias.obter().then((r) => {
-      if (r.ok) {
-        setModoPausaAtivo(modoPausaEstaAtivo(r.dados));
-        setModoFocoAtivo(r.dados.modoFoco === true);
-      }
+    let cancelado = false;
+    void resultadoSeguro(window.arthenaInsta.preferencias.obter()).then((r) => {
+      if (cancelado || !r.ok) return;
+      setModoPausaAtivo(modoPausaEstaAtivo(r.dados));
+      setModoFocoAtivo(r.dados.modoFoco === true);
     });
     const cancelar = window.arthenaInsta.eventos.aoPreferenciasMudarem((novas) => {
       setModoPausaAtivo(modoPausaEstaAtivo(novas));
       setModoFocoAtivo(novas.modoFoco === true);
     });
-    return cancelar;
+    return () => {
+      cancelado = true;
+      cancelar();
+    };
   }, []);
 
   if (!pontePronta()) {
@@ -544,7 +547,11 @@ export function App() {
               onClick={async () => {
                 if (!window.arthenaInsta) return;
                 const novo = !modoPausaAtivo;
-                await window.arthenaInsta.preferencias.salvar({ modoPausa: novo, modoPausaAte: null });
+                const r = await resultadoSeguro(window.arthenaInsta.preferencias.salvar({ modoPausa: novo, modoPausaAte: null }));
+                if (!r.ok) {
+                  avisar('erro', r.erro);
+                  return;
+                }
                 setModoPausaAtivo(novo);
                 avisar(novo ? 'info' : 'sucesso', novo ? 'Modo Pausa ativado: notificações silenciadas.' : 'Modo Pausa desativado.');
               }}

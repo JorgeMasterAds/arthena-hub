@@ -243,7 +243,7 @@ export function TelaConfiguracoes({ onVoltar, formularioInicial, onFormularioIni
           <CartaoLuz className="flex flex-col gap-4 p-4" aria-labelledby="titulo-modo-pausa">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <TituloSecao id="titulo-modo-pausa">Modo Pausa (Instagram)</TituloSecao>
+                <TituloSecao id="titulo-modo-pausa">Modo Pausa</TituloSecao>
                 {modoPausaEstaAtivo(prefsInsta) ? (
                   <Badge variante="acento" className="bg-amber-500/20 text-amber-300 border-amber-500/30 gap-1 text-[11px]">
                     <PauseCircle className="size-3" />
@@ -258,7 +258,7 @@ export function TelaConfiguracoes({ onVoltar, formularioInicial, onFormularioIni
             </div>
 
             <p className="text-[12px] leading-relaxed text-muted-foreground">
-              Silencia notificações, alertas e avisos sonoros do Instagram para você focar sem interrupções.
+              Silencia notificações, alertas e avisos sonoros de todas as contas para você focar sem interrupções.
             </p>
 
             <LinhaAjuste
@@ -283,7 +283,7 @@ export function TelaConfiguracoes({ onVoltar, formularioInicial, onFormularioIni
             <LinhaAjuste
               rotuloId="rotulo-ativar-modo-pausa"
               titulo="Silenciar notificações"
-              ajuda="Ativa o silenciamento de notificações para as contas do Instagram."
+              ajuda="Ativa o silenciamento de notificações para todas as contas."
             >
               <Switch
                 id="rotulo-ativar-modo-pausa"

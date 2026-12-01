@@ -50,6 +50,13 @@ const MENSAGEM_OCUPADO = 'Já há uma extração de leads em andamento. Espere e
 
 /** Por quanto tempo a lista extraída fica guardada, esperando o passo do Kanban. */
 const VALIDADE_EXTRACAO_MS = 30 * 60_000;
+/**
+ * Pausas seguidas do limite do Nexus aceitas para o mesmo lead antes de contar erro nele. O app faz no máximo 15
+ * chamadas por minuto ao Nexus e cada lead criado gasta algumas: num grupo grande, a pausa é o normal, não falha.
+ */
+const PAUSAS_POR_LEAD = 3;
+/** Pausa usada quando o erro do limite não diz quantos segundos esperar. */
+const PAUSA_PADRAO_S = 30;
 /** Limites da leitura da lista: passos de rolagem, passos seguidos sem participante novo e tempo total. */
 const LIMITE_PASSOS = 400;
 const PASSOS_SEM_NOVOS = 3;
@@ -68,18 +75,37 @@ export function celulaCsv(valor: string): string {
 }
 
 /**
+ * Telefone para a planilha, com espaços: "55 11 98765-4321". Só dígitos, o Excel lê como número e mostra em notação
+ * científica (5,50091E+12), perdendo dígitos. Número brasileiro (55 + DDD + 8 ou 9 dígitos) sai no formato local;
+ * outro sai como "DDI resto", com espaço depois do primeiro dígito, só para virar texto.
+ */
+export function telefoneParaCsv(digitos: string): string {
+  if (digitos === '') return '';
+  const brasileiro = /^55(\d{2})(\d{4,5})(\d{4})$/.exec(digitos);
+  if (brasileiro !== null) {
+    return `55 ${brasileiro[1]} ${brasileiro[2]}-${brasileiro[3]}`;
+  }
+  return `${digitos.slice(0, 1)} ${digitos.slice(1)}`;
+}
+
+/**
  * Conteúdo do arquivo: BOM UTF-8 (o Excel mostra os acentos), cabeçalho nome,telefone,grupo e uma linha por participante,
  * com fim de linha CRLF.
  */
 export function conteudoCsv(participantes: readonly ParticipanteExtraido[], nomeDoGrupo: string): string {
   const grupo = celulaCsv(nomeDoGrupo);
-  const linhas = participantes.map((pessoa) => `${celulaCsv(pessoa.nome)},${celulaCsv(pessoa.telefone)},${grupo}`);
+  const linhas = participantes.map((pessoa) => `${celulaCsv(pessoa.nome)},${celulaCsv(telefoneParaCsv(pessoa.telefone))},${grupo}`);
   return `﻿${[CABECALHO_CSV, ...linhas].join('\r\n')}\r\n`;
 }
 
-/** Nome sugerido para o arquivo: "leads-<nome do grupo>.csv", sem caracteres que o Windows não aceita. */
-export function nomeDoArquivoDoGrupo(nomeDoGrupo: string): string {
-  return `leads-${nomeSeguro(nomeDoGrupo, 'grupo', 60)}.csv`;
+/**
+ * Nome sugerido para o arquivo: "leads-<nome do grupo>-AAAA-MM-DD.csv", sem caracteres que o Windows não aceita.
+ * A data evita sobrescrever, sem querer, a extração do mesmo grupo feita em outro dia.
+ */
+export function nomeDoArquivoDoGrupo(nomeDoGrupo: string, quando: Date = new Date()): string {
+  const dois = (numero: number): string => String(numero).padStart(2, '0');
+  const data = `${quando.getFullYear()}-${dois(quando.getMonth() + 1)}-${dois(quando.getDate())}`;
+  return `leads-${nomeSeguro(nomeDoGrupo, 'grupo', 60)}-${data}.csv`;
 }
 
 export interface DependenciasExtracaoGrupo {
@@ -95,6 +121,8 @@ export interface DependenciasExtracaoGrupo {
   crm: Pick<ServicoCrm, 'quadroKanban' | 'criarLead'> | null;
   /** Relógio em milissegundos (validade da lista e limite de tempo). */
   agora?(): number;
+  /** Espera em milissegundos (pausa do limite do Nexus). Os testes passam uma espera falsa. */
+  esperar?(ms: number): Promise<void>;
 }
 
 export interface ServicoExtracaoGrupo {
@@ -111,6 +139,7 @@ interface ExtracaoGuardada {
 
 export function criarServicoExtracaoGrupo(deps: DependenciasExtracaoGrupo): ServicoExtracaoGrupo {
   const agora = deps.agora ?? (() => Date.now());
+  const esperar = deps.esperar ?? ((ms: number) => new Promise<void>((resolver) => setTimeout(resolver, ms)));
   const extracoes = new Map<string, ExtracaoGuardada>();
   let ocupado = false;
 
@@ -269,19 +298,46 @@ export function criarServicoExtracaoGrupo(deps: DependenciasExtracaoGrupo): Serv
       throw new ErroApp(MENSAGEM_SEM_COLUNA, 'DADOS_INVALIDOS');
     }
     return exclusivo<ResultadoCrmExtracaoGrupo>(async () => {
-      const quadro = await crm.quadroKanban(contaId, { atualizar: true });
-      if (!quadro.colunas.some((coluna) => coluna.id === colunaId)) {
-        throw new ErroApp(MENSAGEM_SEM_COLUNA, 'COLUNA_INVALIDA');
-      }
       const comTelefone = guardada.participantes.filter((pessoa) => pessoa.telefone !== '');
-      // Telefones que já têm lead no projeto. Quem já está aqui não entra de novo.
-      const telefonesNoCrm = quadro.leads
-        .map((lead) => lead.telefone)
-        .filter((telefone): telefone is string => telefone !== null && telefone !== '');
       let adicionados = 0;
       let jaExistiam = 0;
       let erros = 0;
       let primeiroErro: string | null = null;
+
+      /**
+       * Roda a tarefa e, se o limite de chamadas do Nexus pedir pausa, espera os segundos pedidos e tenta de novo
+       * (até PAUSAS_POR_LEAD vezes), avisando a tela da pausa. Outro erro, ou pausas demais, sobe para quem chamou.
+       */
+      async function comPausas<T>(tarefa: () => Promise<T>): Promise<T> {
+        for (let pausas = 0; ; pausas += 1) {
+          try {
+            return await tarefa();
+          } catch (erro) {
+            const descrito = descreverErro(erro);
+            if (descrito.codigo !== 'LIMITE_NEXUS' || pausas >= PAUSAS_POR_LEAD) {
+              throw erro;
+            }
+            const segundos = Math.max(1, Math.ceil(descrito.segundos ?? PAUSA_PADRAO_S));
+            avisarPainel({
+              etapa: 'kanban',
+              atual: adicionados + jaExistiam + erros,
+              total: comTelefone.length,
+              esperaSegundos: segundos,
+            });
+            await esperar(segundos * 1000);
+          }
+        }
+      }
+
+      avisarPainel({ etapa: 'kanban', atual: 0, total: comTelefone.length });
+      const quadro = await comPausas(() => crm.quadroKanban(contaId, { atualizar: true }));
+      if (!quadro.colunas.some((coluna) => coluna.id === colunaId)) {
+        throw new ErroApp(MENSAGEM_SEM_COLUNA, 'COLUNA_INVALIDA');
+      }
+      // Telefones que já têm lead no projeto. Quem já está aqui não entra de novo.
+      const telefonesNoCrm = quadro.leads
+        .map((lead) => lead.telefone)
+        .filter((telefone): telefone is string => telefone !== null && telefone !== '');
       for (const pessoa of comTelefone) {
         avisarPainel({ etapa: 'kanban', atual: adicionados + jaExistiam + erros, total: comTelefone.length });
         if (telefonesNoCrm.some((telefone) => telefonesIguais(telefone, pessoa.telefone))) {
@@ -289,13 +345,21 @@ export function criarServicoExtracaoGrupo(deps: DependenciasExtracaoGrupo): Serv
           continue;
         }
         try {
-          await crm.criarLead(contaId, {
-            chave: '',
-            chaves: [],
-            nome: pessoa.nome !== '' ? pessoa.nome : pessoa.telefone,
-            telefone: pessoa.telefone,
-            colunaId,
-          });
+          await comPausas(() =>
+            crm.criarLead(
+              contaId,
+              {
+                chave: '',
+                chaves: [],
+                nome: pessoa.nome !== '' ? pessoa.nome : pessoa.telefone,
+                telefone: pessoa.telefone,
+                colunaId,
+              },
+              // Quadro completo: o telefone já foi comparado com todos os leads do projeto acima. Sem a busca de
+              // repetido, cada lead gasta 1 chamada ao Nexus em vez de 4 a 6.
+              { jaConferido: quadro.completo === true },
+            ),
+          );
           adicionados += 1;
           telefonesNoCrm.push(pessoa.telefone);
         } catch (erro) {

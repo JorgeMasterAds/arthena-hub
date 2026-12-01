@@ -2,7 +2,9 @@
  * Teste E2E do Arthena Hub contra o app real compilado (out/main/index.js).
  * Sobe o Electron com depuração remota (CDP), conecta no painel, nas contas do WhatsApp
  * simuladas (fixture) e na janela Sobre, e exercita a interface e os arquivos em disco
- * numa pasta de teste nova (tests/e2e/.tmp). Nunca usa dados reais.
+ * numa pasta de teste nova (tests/e2e/.tmp). O CRM fala com um Nexus simulado (servidor MCP local com leads de
+ * exemplo) e a pasta pessoal aponta para a pasta de teste: nunca usa dados reais nem o .claude.json deste computador.
+ * E2E_DEPURAR_NEXUS=1 imprime no fim as chamadas que o Nexus simulado recebeu.
  * Uso: npm run teste (faz o build antes) ou node tests/e2e/teste-e2e.mjs (com o build pronto).
  */
 import { spawn } from 'node:child_process';
@@ -16,17 +18,19 @@ import assert from 'node:assert';
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PASTA_FIXTURE = path.join(RAIZ, 'tests', 'e2e', 'fixtures', 'whatsapp-simulado.html');
-const CHAVE_TESTE = 'chave-de-teste-local';
+const TOKEN_TESTE = 'token-de-teste-local';
 const CONTATO = 'Maria Teste';
 const NOME_CONTA_2 = 'WhatsApp Business Teste';
 const TEXTO_RESPOSTA = 'Atendemos de segunda a sexta, das 9h às 18h.';
 // Produto renomeado para Arthena Hub (commit ee64073): rodapé, tela Sobre e Configurações usam o nome novo.
 const RODAPE = 'Arthena Hub, por JM Ads (@jorgemaster.ads)';
 const REGEX_AUDIO = /^\d{4}-\d{2}-\d{2}_\d{6}\.ogg$/;
-// Limites do teste: nenhuma etapa passa de 15 s e o teste inteiro não passa de 120 s.
-const LIMITE_TOTAL_MS = 120000;
+// Limites do teste: cada etapa tem 15 s (o C14 tem 80 s, por causa do limite do Nexus) e o teste inteiro tem 210 s.
+const LIMITE_TOTAL_MS = 210000;
 const LIMITE_ETAPA_MS = 15000;
 const TEMPO = { curto: 5000, medio: 10000, longo: 15000 };
+// Abrir o Electron pode passar de 15 s com o computador ocupado: a abertura tem prazo próprio.
+const TEMPO_ABERTURA = 30000;
 
 /**
  * Limita uma promessa. Se passar do prazo, rejeita com "estourou ..." e a promessa original fica para trás.
@@ -43,7 +47,6 @@ function comLimite(promessa, ms, descricao) {
 const estado = {
   pasta: '',
   portaCdp: 0,
-  arquivoEnv: '',
   urlFixture: '',
   idConta1: null,
   idConta2: null,
@@ -65,10 +68,11 @@ function registrar(check, resultado, detalhe = '') {
   resultados.push({ check, resultado, detalhe: texto });
 }
 
-async function passo(check, fn) {
+/** Roda uma etapa com limite de tempo (padrão: LIMITE_ETAPA_MS). */
+async function passo(check, fn, limiteMs = LIMITE_ETAPA_MS) {
   console.log(`> ${check}`);
   try {
-    const retorno = await comLimite(Promise.resolve().then(fn), LIMITE_ETAPA_MS, check);
+    const retorno = await comLimite(Promise.resolve().then(fn), limiteMs, check);
     if (retorno && typeof retorno === 'object') registrar(check, retorno.resultado, retorno.detalhe);
     else registrar(check, 'PASS', retorno ?? 'ok');
   } catch (erro) {
@@ -174,49 +178,108 @@ async function criarPastaTeste() {
   for (let n = 2; fs.existsSync(pasta); n++) pasta = `${base}-${n}`;
   await fsp.mkdir(path.join(pasta, 'appdata'), { recursive: true });
   await fsp.mkdir(path.join(pasta, 'Documentos'), { recursive: true });
+  await fsp.mkdir(path.join(pasta, 'casa'), { recursive: true });
   return pasta;
 }
 
-// ---------- Núcleo simulado (HTTP) ----------
+// ---------- Nexus simulado (servidor MCP local, só dados de exemplo) ----------
 
-function iniciarNucleoSimulado() {
-  const requisicoes = []; // POST /v1/chat/completions recebidos
+/** Ferramentas que escrevem no Nexus. Arrastar dentro da etapa não pode chamar nenhuma delas. */
+const ESCRITAS_NEXUS = ['update_lead', 'create_lead', 'tag_lead', 'untag_lead', 'add_note', 'delete_note', 'create_tag'];
+
+function iniciarNexusSimulado() {
+  const pedidos = []; // { metodo, ferramenta, argumentos, autorizado }
+  const etapas = [
+    { id: 'S1', name: 'Novo', position: 1 },
+    { id: 'S2', name: 'Proposta', position: 2 },
+  ];
+  const leads = [
+    { id: 'L1', name: 'Lead Exemplo Um', phone: '5500900000001', stage_id: 'S1', stage_name: 'Novo', tags: [] },
+    { id: 'L2', name: 'Lead Exemplo Dois', phone: '5500900000002', stage_id: 'S1', stage_name: 'Novo', tags: [] },
+    { id: 'L3', name: 'Lead Exemplo Três', phone: '5500900000003', stage_id: 'S1', stage_name: 'Novo', tags: [] },
+  ];
+  const ferramentas = {
+    list_projects: () => ({ projects: [{ id: 'P1', name: 'Projeto Exemplo' }] }),
+    get_lead_pipeline: () => ({ stages: etapas }),
+    search_leads: (args) => {
+      // Com texto, filtra como o Nexus: pelo nome ou pelos dígitos do telefone.
+      const texto = String(args.text ?? '').trim();
+      const digitos = texto.replace(/D/g, '');
+      const achados = texto === ''
+        ? leads
+        : leads.filter((lead) => lead.name.toLowerCase().includes(texto.toLowerCase()) || (digitos.length >= 4 && lead.phone.includes(digitos)));
+      return { leads: achados, total: achados.length };
+    },
+    create_lead: (args) => {
+      const etapa = etapas.find((item) => item.id === args.stage_id) ?? etapas[0];
+      const lead = { id: `N${leads.length + 1}`, name: String(args.name ?? ''), phone: String(args.phone ?? ''), stage_id: etapa.id, stage_name: etapa.name, tags: [] };
+      leads.push(lead);
+      return { lead: { ...lead, project_id: 'P1' } };
+    },
+    get_lead: (args) => {
+      const lead = leads.find((item) => item.id === args.lead_id) ?? leads[0];
+      return { lead: { ...lead, project_id: 'P1' }, tags: [] };
+    },
+    update_lead: (args) => {
+      const lead = leads.find((item) => item.id === args.lead_id);
+      const etapa = etapas.find((item) => item.id === args.stage_id);
+      if (lead && etapa) Object.assign(lead, { stage_id: etapa.id, stage_name: etapa.name });
+      return { lead: lead ?? null };
+    },
+    list_tags: () => ({ tags: [] }),
+    list_notes: () => ({ notes: [] }),
+  };
+  const nomes = [...new Set([...Object.keys(ferramentas), ...ESCRITAS_NEXUS, 'get_lead', 'list_notes', 'list_tags'])];
   const servidor = http.createServer((req, res) => {
-    const dados = [];
-    req.on('data', (parte) => dados.push(parte));
+    const partes = [];
+    req.on('data', (parte) => partes.push(parte));
     req.on('end', () => {
       const responder = (status, corpo) => {
         res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify(corpo));
       };
-      const caminho = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
-      if (req.method !== 'POST' || caminho !== '/v1/chat/completions') {
-        responder(404, { error: 'rota não encontrada' });
-        return;
-      }
-      const autorizado = req.headers.authorization === `Bearer ${CHAVE_TESTE}`;
-      requisicoes.push({ quando: new Date().toISOString(), autorizado });
-      if (!autorizado) {
-        responder(401, { error: 'nao autorizado' });
+      if (req.method !== 'POST') {
+        responder(405, { error: 'só POST' });
         return;
       }
       let corpo = {};
       try {
-        corpo = JSON.parse(Buffer.concat(dados).toString('utf8') || '{}');
+        corpo = JSON.parse(Buffer.concat(partes).toString('utf8') || '{}');
       } catch {
-        corpo = {};
+        responder(400, { error: 'JSON inválido' });
+        return;
       }
-      const usuarias = (Array.isArray(corpo.messages) ? corpo.messages : []).filter((m) => m?.role === 'user');
-      const bruto = usuarias[usuarias.length - 1]?.content;
-      const conteudo = typeof bruto === 'string' ? bruto : Array.isArray(bruto) ? bruto.map((p) => p?.text ?? '').join(' ') : '';
-      responder(200, {
-        choices: [{ index: 0, message: { role: 'assistant', content: `RESPOSTA SIMULADA: ${conteudo.slice(0, 60)}` } }],
-      });
+      const autorizado = req.headers.authorization === `Bearer ${TOKEN_TESTE}`;
+      pedidos.push({ quando: Date.now(), metodo: corpo.method, ferramenta: corpo.params?.name ?? null, argumentos: corpo.params?.arguments ?? null, autorizado });
+      if (!autorizado) {
+        responder(401, { error: 'Invalid or revoked API key' });
+        return;
+      }
+      if (corpo.method === 'initialize') {
+        responder(200, { jsonrpc: '2.0', id: corpo.id, result: { protocolVersion: '2024-11-05', serverInfo: { name: 'Nexus simulado' }, capabilities: {} } });
+        return;
+      }
+      if (corpo.id === undefined) {
+        res.writeHead(202);
+        res.end();
+        return;
+      }
+      if (corpo.method === 'tools/list') {
+        responder(200, { jsonrpc: '2.0', id: corpo.id, result: { tools: nomes.map((name) => ({ name, description: '' })) } });
+        return;
+      }
+      const ferramenta = ferramentas[corpo.params?.name ?? ''];
+      const valor = corpo.method === 'tools/call' ? (ferramenta ? ferramenta(corpo.params?.arguments ?? {}) : {}) : null;
+      if (valor === null) {
+        responder(200, { jsonrpc: '2.0', id: corpo.id, error: { code: -32601, message: 'Method not found' } });
+        return;
+      }
+      responder(200, { jsonrpc: '2.0', id: corpo.id, result: { content: [{ type: 'text', text: JSON.stringify(valor) }] } });
     });
   });
   return new Promise((resolver, rejeitar) => {
     servidor.once('error', rejeitar);
-    servidor.listen(0, '127.0.0.1', () => resolver({ servidor, porta: servidor.address().port, requisicoes }));
+    servidor.listen(0, '127.0.0.1', () => resolver({ servidor, porta: servidor.address().port, pedidos }));
   });
 }
 
@@ -254,7 +317,11 @@ function iniciarElectron(executavel, fdLog) {
       ...process.env,
       ARTHENA_ZAP_PASTA_TESTE: estado.pasta,
       ARTHENA_ZAP_URL_WHATSAPP: estado.urlFixture,
-      ARTHENA_ZAP_ARQUIVO_ENV_TESTE: estado.arquivoEnv,
+      // Conta do Instagram abre a página de teste, nunca o instagram.com.
+      ARTHENA_INSTA_URL: pathToFileURL(path.join(RAIZ, 'tests', 'e2e', 'fixtures', 'instagram-simulado.html')).href,
+      // Pasta pessoal falsa: a conexão automática do CRM não acha o .claude.json real deste computador.
+      USERPROFILE: path.join(estado.pasta, 'casa'),
+      HOME: path.join(estado.pasta, 'casa'),
     },
     windowsHide: true,
     stdio: ['ignore', fdLog, fdLog],
@@ -280,7 +347,7 @@ async function esperarCdp() {
     const resposta = await fetch(`http://127.0.0.1:${estado.portaCdp}/json/list`, { signal: AbortSignal.timeout(2000) });
     await resposta.text();
     return resposta.ok;
-  }, TEMPO.longo);
+  }, TEMPO_ABERTURA);
 }
 
 // ---------- Cliente CDP mínimo ----------
@@ -574,38 +641,51 @@ async function abrirMenuDaConta() {
 async function irParaConfiguracoes() {
   await clicar('botao-configuracoes');
   await esperarVisivel('tela-configuracoes');
-  // A IA virou um card de Integrações: o formulário abre num diálogo pelo botão Conectar do card.
-  await esperarVisivel('integracoes-conectar-ia', TEMPO.medio);
+  // O CRM é um card de Integrações: o formulário abre num diálogo pelo botão Conectar do card.
+  await esperarVisivel('integracoes-conectar-crm', TEMPO.medio);
 }
 
-/** Abre o diálogo "Conectar IA" (provedor, endereço, modelo, chave, Testar e o atalho de detecção local). */
-async function abrirFormularioIa() {
-  await clicar('integracoes-conectar-ia');
-  // O formulário só aparece quando a configuração termina de carregar: espera o botão de salvar.
-  await esperarVisivel('salvar-ia');
-}
-
-/** Fecha o diálogo de Conectar IA (se aberto) com Esc e volta ao painel principal. */
+/** Volta das Configurações ao painel principal, fechando antes qualquer diálogo aberto. */
 async function fecharConfiguracoes() {
-  if (await visivel('salvar-ia')) {
+  if (await visivel('salvar-crm')) {
     await emPainel(pgTeclaEsc);
-    await esperarAte('o diálogo Conectar IA fechar', async () => !(await visivel('salvar-ia')), TEMPO.curto);
+    await esperarAte('o diálogo do CRM fechar', async () => !(await visivel('salvar-crm')), TEMPO.curto);
   }
   await clicar('botao-voltar-config');
   await esperarVisivel('cabecalho-app');
 }
 
-async function restaurarUrlDoNucleo(urlNucleo) {
-  await irParaConfiguracoes();
-  await abrirFormularioIa();
-  await esperarVisivel('campo-url-ia');
-  await digitar('campo-url-ia', urlNucleo);
-  await clicar('salvar-ia');
-  await esperarArquivo('configuracoes.json com a URL do núcleo simulado', caminhoDados('configuracoes.json'), (cfg) => cfg?.ia?.urlBase === urlNucleo, 10000);
-  await fecharConfiguracoes();
+// ---------- Funções que rodam dentro das páginas (serializadas com toString) ----------
+
+// Clica no botão visível com este texto dentro do escopo (ex.: um diálogo). Devolve false se não achou.
+function pgClicarBotaoComTexto(escopo, texto) {
+  const botoes = Array.from(document.querySelectorAll(escopo)).flatMap((caixa) => Array.from(caixa.querySelectorAll('button')));
+  const botao = botoes.find((b) => (b.textContent || '').replace(/\s+/g, ' ').trim() === texto && b.offsetWidth > 0);
+  if (!botao) return false;
+  botao.click();
+  return true;
 }
 
-// ---------- Funções que rodam dentro das páginas (serializadas com toString) ----------
+// Ids dos cards visíveis do Kanban, na ordem da tela.
+function pgIdsDosCards() {
+  return Array.from(document.querySelectorAll('[data-testid="crm-card-lead"]')).map((cartao) => cartao.getAttribute('data-lead-id'));
+}
+
+// Arrasta o card (eventos de arrastar do navegador) e solta abaixo do último card da etapa.
+function pgArrastarParaOFim(leadId) {
+  const cartao = document.querySelector(`[data-testid="crm-card-lead"][data-lead-id="${leadId}"]`);
+  const lista = document.querySelector('[data-testid="crm-lista-etapa"]');
+  if (!cartao || !lista) return false;
+  const dados = new DataTransfer();
+  const caixa = lista.getBoundingClientRect();
+  const x = caixa.left + caixa.width / 2;
+  const y = caixa.bottom - 2;
+  cartao.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dados }));
+  lista.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dados, clientX: x, clientY: y }));
+  lista.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dados, clientX: x, clientY: y }));
+  cartao.dispatchEvent(new DragEvent('dragend', { bubbles: true, cancelable: true, dataTransfer: dados }));
+  return true;
+}
 
 function pgExiste(seletor) {
   return document.querySelectorAll(seletor).length > 0;
@@ -714,22 +794,6 @@ function pgAvisoNovo(tipo, antes) {
   return novo === undefined ? null : { texto: novo };
 }
 
-// Clica em enviar e lê o estado logo depois, antes de qualquer resposta do núcleo.
-async function pgEnviarArthena() {
-  const todos = Array.from(document.querySelectorAll('[data-testid="arthena-enviar"]'));
-  const botao = todos.find((e) => (e.offsetWidth > 0 && e.offsetHeight > 0)) ?? todos[0];
-  if (!botao) return { clicou: false };
-  botao.click();
-  await Promise.resolve();
-  await Promise.resolve();
-  const depois = document.querySelector('[data-testid="arthena-enviar"]');
-  return {
-    clicou: true,
-    desabilitado: !!depois && (depois.disabled === true || depois.getAttribute('aria-disabled') === 'true'),
-    carregando: document.querySelectorAll('[data-testid="arthena-carregando"]').length > 0,
-  };
-}
-
 // ---------- Pré-requisitos e encerramento ----------
 
 function matarArvore(pid) {
@@ -816,7 +880,6 @@ async function passoC2() {
     assert.ok(await existe(aba), `falta a aba ${aba}`);
   }
   assert.ok(!(await existe('aba-notas')), 'aba-notas não deveria estar presente');
-  assert.ok(!(await existe('aba-ia')), 'aba-ia não deveria estar presente');
   return 'cabeçalho, rodapé e as 3 abas simplificadas (CRM, Áudios e Respostas) presentes';
 }
 
@@ -849,59 +912,49 @@ async function passoC3() {
 }
 
 async function passoC4() {
-  const urlEsperada = `http://127.0.0.1:${mock.porta}`;
   await irParaConfiguracoes();
-  await abrirFormularioIa();
-  const avisosAntes = await avisosDe('sucesso');
-  await clicar('detectar-arthena');
-  await esperarAte('o aviso de sucesso da detecção', () => avisoNovo('sucesso', avisosAntes), 15000);
-  await tentarAte(async () => (await valorDe('campo-url-ia')) === urlEsperada && (await valorDe('campo-modelo-ia')) === 'hermes-agent', 5000);
-  const urlCampo = await valorDe('campo-url-ia');
-  const modeloCampo = await valorDe('campo-modelo-ia');
-  assert.ok(urlCampo === urlEsperada, `campo-url-ia é "${urlCampo}", esperava "${urlEsperada}"`);
-  assert.ok(modeloCampo === 'hermes-agent', `campo-modelo-ia é "${modeloCampo}", esperava "hermes-agent"`);
-  // A detecção do núcleo local preenche o provedor "Outro (API compatível)".
+  await clicar('integracoes-conectar-crm');
+  await esperarVisivel('salvar-crm', TEMPO.medio);
+  // A conexão automática procura o .claude.json na pasta pessoal; o teste aponta a pasta pessoal para a pasta de teste.
+  await esperarAte('a conexão automática terminar', async () => !((await textoDe('crm-estado-conexao')) ?? '').startsWith('Conectando'), TEMPO.medio);
+  if (!(await visivel('campo-url-crm'))) await clicar('crm-ajustes-avancados');
+  await esperarVisivel('campo-url-crm');
+  await clicar('crm-abrir-mapeamento');
+  await esperarVisivel('crm-restaurar-nexus');
+  await clicar('crm-restaurar-nexus');
+  await clicar('crm-mapeamento-voltar');
+  await esperarVisivel('campo-url-crm');
+  await digitar('campo-url-crm', `http://127.0.0.1:${mock.porta}/api/mcp`);
+  await digitar('campo-bearer-crm', TOKEN_TESTE);
+  // A tela guarda o texto digitado no próximo desenho: clicar no mesmo instante salvaria o formulário antigo.
+  await new Promise((resolver) => setTimeout(resolver, 300));
+  const antes = await avisosDe('sucesso');
+  await clicar('salvar-crm');
+  const errosAntes = await avisosDe('erro');
+  const aviso = await esperarAte('o aviso depois de salvar o CRM', async () => (await avisoNovo('sucesso', antes)) || (await avisoNovo('erro', errosAntes)), TEMPO.medio).catch(async (erro) => {
+    const toasts = await emPainel(pgTextos, '[data-sonner-toast]');
+    const motivo = await textoDe('crm-motivo-salvar');
+    const url = await valorDe('campo-url-crm');
+    throw new Error(`${erro.message} Toasts: ${JSON.stringify(toasts)}; motivo: ${motivo}; url: ${url}; form aberto: ${await visivel('salvar-crm')}`);
+  });
+  assert.ok(!(await avisoNovo('erro', errosAntes)), `salvar o CRM mostrou erro: ${aviso?.texto ?? ''}`);
   await esperarArquivo(
-    'configuracoes.json com a URL detectada e o provedor outro',
-    caminhoDados('configuracoes.json'),
-    (cfg) => cfg?.ia?.urlBase === urlEsperada && cfg?.ia?.provedorId === 'outro',
-    10000,
+    'crm.json com o endereço do Nexus simulado',
+    caminhoDados(path.join('integracoes', 'crm.json')),
+    (cfg) => typeof cfg?.urlMcp === 'string' && cfg.urlMcp.includes(`127.0.0.1:${mock.porta}`),
+    TEMPO.curto,
   );
-
-  const caminhoSegredos = caminhoDados('segredos.json');
-  if (!fs.existsSync(caminhoSegredos)) {
-    return { resultado: 'INFO', detalhe: 'IA detectada; segredos.json ainda não existe (chave não gravada na detecção)' };
-  }
-  const bruto = await fsp.readFile(caminhoSegredos, 'utf8');
-  assert.ok(!bruto.includes(CHAVE_TESTE), 'segredos.json contém a chave em texto puro');
-  for (const valorSegredo of Object.values(JSON.parse(bruto))) {
-    if (typeof valorSegredo === 'string') {
-      const decodificado = Buffer.from(valorSegredo, 'base64').toString('utf8');
-      assert.ok(!decodificado.includes(CHAVE_TESTE), 'um segredo em base64 revela a chave');
-    }
-  }
-  return 'IA detectada; configuracoes.json gravado; segredos.json sem a chave em texto puro';
-}
-
-async function passoC5() {
-  const antes = mock.requisicoes.length;
-  await clicar('testar-ia');
-  const tipo = await esperarAte('o resultado do teste da IA', async () => {
-    const valor = await atributoDe('resultado-teste-ia', 'data-tipo');
-    return valor === 'sucesso' || valor === 'erro' ? valor : false;
-  }, TEMPO.medio);
-  const mensagem = (await textoDe('resultado-teste-ia')) ?? '';
-  const semCofre = fs.existsSync(caminhoDados('segredos.json'))
-    ? ''
-    : ' (a chave não foi gravada: cofre do sistema indisponível; no Linux sem tela rode com chaveiro, veja argumentosDoSistema)';
-  assert.strictEqual(tipo, 'sucesso', `teste da IA falhou: ${mensagem}${semCofre}`);
-  const recebidas = mock.requisicoes.length - antes;
-  assert.strictEqual(recebidas, 1, `o núcleo simulado recebeu ${recebidas} requisição(ões), esperava 1`);
-  return 'teste da IA com sucesso; núcleo simulado recebeu 1 requisição';
+  const segredos = await fsp.readFile(caminhoDados('segredos.json'), 'utf8').catch(() => '');
+  assert.ok(!segredos.includes(TOKEN_TESTE), 'segredos.json tem o token em texto puro');
+  assert.ok(mock.pedidos.some((p) => p.metodo === 'tools/list'), 'o app não listou as ferramentas do Nexus simulado');
+  await fecharConfiguracoes();
+  return 'CRM ligado ao Nexus simulado; token fora do arquivo em texto puro';
 }
 
 async function passoC6() {
-  await fecharConfiguracoes();
+  // O C4 já volta ao painel ao terminar; aqui só confere (ou volta, se o C4 parou nas Configurações).
+  if (await visivel('tela-configuracoes')) await fecharConfiguracoes();
+  await esperarVisivel('cabecalho-app');
   return 'voltou ao painel principal';
 }
 
@@ -917,8 +970,51 @@ async function passoC7() {
 async function passoC8() {
   await clicar('aba-crm');
   await esperarVisivel('painel-crm');
-  await esperarAte('o painel de CRM exibir o status ou o seletor de projeto', async () => (await existe('crm-status')) || (await existe('crm-quadro-kanban')), TEMPO.medio);
-  return 'aba CRM aberta com o estado inicial do Kanban';
+  // Sem projeto no número, a aba pede para escolher. O diálogo lista os projetos do Nexus simulado.
+  await esperarVisivel('crm-escolher-projeto', TEMPO.medio);
+  await clicar('crm-escolher-projeto');
+  await esperarVisivel('crm-projetos', TEMPO.medio);
+  assert.ok(await emPainel(pgClicar, '#projeto-P1'), 'o projeto P1 não apareceu na lista');
+  await clicar('crm-projeto-salvar');
+  await esperarAte('os 3 cards da etapa Novo', async () => (await emPainel(pgIdsDosCards)).length === 3, TEMPO.medio);
+  const ordemInicial = await emPainel(pgIdsDosCards);
+  assert.deepStrictEqual(ordemInicial, ['L1', 'L2', 'L3'], `ordem inicial inesperada: ${ordemInicial.join(', ')}`);
+
+  // Clicar no card abre o detalhe do lead, com o nome dele; Fechar volta ao quadro.
+  assert.ok(await emPainel(pgClicar, '[data-testid="crm-card-lead"][data-lead-id="L2"]'), 'card L2 não encontrado');
+  await esperarVisivel('crm-detalhe-lead', TEMPO.medio);
+  const detalhe = (await textoDe('crm-detalhe-lead')) ?? '';
+  assert.ok(detalhe.includes('Lead Exemplo Dois'), `o detalhe não mostra o lead clicado: "${detalhe.slice(0, 80)}"`);
+  await clicar('crm-detalhe-fechar');
+  await esperarAte('o detalhe fechar', async () => !(await visivel('crm-detalhe-lead')), TEMPO.curto);
+
+  // Arrastar o primeiro card para o fim da etapa muda a ordem na tela e no arquivo de ordem, sem chamar o Nexus.
+  const chamadasAntes = mock.pedidos.filter((p) => p.metodo === 'tools/call').length;
+  assert.ok(await emPainel(pgArrastarParaOFim, 'L1'), 'não consegui arrastar o card L1');
+  await esperarAte('L1 ir para o fim da etapa', async () => (await emPainel(pgIdsDosCards)).join(',') === 'L2,L3,L1', TEMPO.curto);
+  await esperarArquivo(
+    'crm-ordem.json com a ordem nova',
+    caminhoDados(path.join('integracoes', 'crm-ordem.json')),
+    (ordem) => JSON.stringify(ordem ?? {}).includes('"L2","L3","L1"'),
+    TEMPO.curto,
+  );
+  const escritas = mock.pedidos.filter((p) => p.metodo === 'tools/call').slice(chamadasAntes).filter((p) => ESCRITAS_NEXUS.includes(p.ferramenta));
+  assert.strictEqual(escritas.length, 0, `arrastar dentro da etapa escreveu no Nexus: ${escritas.map((p) => p.ferramenta).join(', ')}`);
+
+  // A seta de avançar tira o L3 da etapa na hora (a tela não espera o Nexus) e pede a mudança ao Nexus.
+  // O app faz no máximo 15 chamadas por minuto ao Nexus: depois de abrir o CRM e um card, a mudança pode esperar vaga.
+  // Por isso a chegada do update_lead é conferida no passo C8b, mais adiante.
+  assert.ok(await emPainel(pgClicar, '[data-lead-id="L3"] button[aria-label="Avançar para Proposta"]'), 'seta de avançar do L3 não encontrada');
+  await esperarAte('o L3 sair da etapa Novo', async () => (await emPainel(pgIdsDosCards)).join(',') === 'L2,L1', TEMPO.curto);
+  return 'projeto escolhido; 3 cards; clique abre o detalhe; arrastar reordena sem escrever no Nexus; seta tira o L3 da etapa';
+}
+
+/** A mudança de etapa pedida no C8 chega ao Nexus com a etapa certa, mesmo quando esperou vaga no limite por minuto. */
+async function passoC8b() {
+  const mover = await esperarAte('o Nexus simulado receber a mudança de etapa do L3', async () =>
+    mock.pedidos.find((p) => p.ferramenta === 'update_lead' && p.argumentos?.lead_id === 'L3') ?? false, TEMPO.longo);
+  assert.strictEqual(mover.argumentos.stage_id, 'S2', `etapa enviada: ${mover.argumentos.stage_id}`);
+  return 'update_lead do L3 com a etapa Proposta (S2)';
 }
 
 async function passoC9() {
@@ -1036,94 +1132,88 @@ async function passoC13() {
   return 'template de áudio salvo e listado na aba Áudios';
 }
 
+/**
+ * Extrair leads do grupo, ponta a ponta, num grupo simulado de 12 participantes ("Você", 8 contatos salvos sem número
+ * e 3 números fictícios). Lista com rolagem que só desenha as linhas visíveis. No teste o CSV vai direto para
+ * <pasta de teste>/Downloads (sem o diálogo do sistema). Depois leva os 3 números ao Kanban do Nexus simulado.
+ */
 async function passoC14() {
-  const errosAntes = await avisosDe('erro');
-  await clicar('audio-transcrever');
-  const inicio = Date.now();
-  let desfecho;
-  try {
-    desfecho = await esperarAte('a transcrição ou um aviso de erro', async () => {
-      if (await visivel('audio-transcricao')) {
-        return { tipo: 'transcricao', texto: (await textoDe('audio-transcricao')) ?? '' };
-      }
-      const erro = await avisoNovo('erro', errosAntes);
-      return erro ? { tipo: 'erro', texto: erro.texto } : false;
-    }, TEMPO.medio);
-  } catch {
-    // A transcrição real pode levar minutos. Dentro do limite do teste, o resultado fica não verificado.
-    registrar('C14 mensagem', 'INFO', 'transcrição iniciada; resultado não verificado dentro do limite de 15 s por etapa');
-    return `iniciada em ${Math.round((Date.now() - inicio) / 1000)} s (não concluída no teste)`;
-  }
-  const segundos = Math.round((Date.now() - inicio) / 1000);
-  if (desfecho.tipo === 'transcricao') {
-    registrar('C14 mensagem', 'INFO', `transcrição exibida: "${desfecho.texto.slice(0, 120)}"`);
-    return `transcrição exibida em ${segundos} s`;
-  }
-  registrar('C14 mensagem', 'INFO', `aviso recebido: ${desfecho.texto}`);
-  return `falha controlada em ${segundos} s (aviso de erro)`;
+  const conexao = await ativarConta(estado.idConta1);
+  const total = await avaliar(conexao, 'window.abrirGrupoComInfo(12, 3)');
+  assert.strictEqual(total, 12, `o grupo simulado não abriu: ${total}`);
+  await esperarAte('o botão Extrair leads do grupo liberar', async () => (await emPainel(pgDesabilitado, seletorTid('extrair-grupo-botao'))) === false, TEMPO.medio);
+  await clicar('extrair-grupo-botao');
+  await esperarVisivel('extrair-grupo-so-arquivo', TEMPO.longo);
+  const hoje = new Date();
+  const data = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}-${String(hoje.getDate()).padStart(2, '0')}`;
+  const arquivo = path.join(estado.pasta, 'Downloads', `leads-Grupo Exemplo-${data}.csv`);
+  const csv = await fsp.readFile(arquivo, 'utf8');
+  const linhas = csv.replace(/^﻿/, '').split('\r\n').filter((linha) => linha !== '');
+  assert.strictEqual(linhas[0], 'nome,telefone,grupo', `cabeçalho: ${linhas[0]}`);
+  assert.strictEqual(linhas.length, 12, `esperava 11 participantes (sem "Você") no CSV, veio ${linhas.length - 1}`);
+  assert.ok(!csv.includes('Você'), 'o CSV trouxe a linha "Você"');
+  assert.ok(linhas.includes(',55 00 91111-0001,Grupo Exemplo'), 'o número +55 00 91111-0001 não veio no CSV');
+
+  const criadosAntes = mock.pedidos.filter((p) => p.ferramenta === 'create_lead').length;
+  await esperarAte('o botão Sim, adicionar liberar', async () => (await emPainel(pgDesabilitado, seletorTid('extrair-grupo-adicionar'))) === false, TEMPO.medio);
+  await clicar('extrair-grupo-adicionar');
+  await esperarVisivel('extrair-grupo-fechar', 75000).catch(async (erro) => {
+    throw new Error(`${erro.message} Diálogo: ${((await textoDe('extrair-grupo-dialogo')) ?? '').slice(0, 200)}`);
+  });
+  const resumo = (await textoDe('extrair-grupo-dialogo')) ?? '';
+  const criados = mock.pedidos.filter((p) => p.ferramenta === 'create_lead').slice(criadosAntes);
+  assert.strictEqual(criados.length, 3, `create_lead chamado ${criados.length} vez(es). Resumo: ${resumo}`);
+  assert.ok(criados.every((p) => p.argumentos?.stage_id === 'S1' && p.argumentos?.project_id === 'P1'), 'lead criado fora da etapa ou do projeto');
+  await clicar('extrair-grupo-fechar');
+  await esperarAte('o diálogo fechar', async () => !(await visivel('extrair-grupo-dialogo')), TEMPO.curto);
+  return '11 participantes no CSV (sem "Você"); 3 números levados ao Kanban na etapa Novo';
 }
 
-/** A ARTHENA virou o segmento Assistente da aba IA (o outro segmento é Agentes). */
-async function abrirAssistente() {
-  await clicar('aba-ia');
-  await esperarVisivel('painel-ia');
-  await clicar('segmento-ia-assistente');
-  await esperarVisivel('arthena-livre');
-}
-
-/** Digita o pedido livre e espera o Enviar liberar: ele fica travado até a aba ler a configuração da IA. */
-async function digitarPedidoArthena(texto) {
-  await digitar('arthena-livre', texto);
-  await esperarAte('o botão arthena-enviar liberar', async () => (await emPainel(pgDesabilitado, seletorTid('arthena-enviar'))) === false, TEMPO.curto);
-}
-
+/**
+ * Aba Publicar de uma conta do Instagram (simulado: ARTHENA_INSTA_URL aponta para a página de teste). Sem arquivo,
+ * Preparar e Agendar ficam travados; a contagem da legenda acompanha o texto; modelo salva, é usado e é excluído com
+ * confirmação. O app nunca publica sozinho e aqui nem chega a abrir a tela de criar.
+ */
 async function passoC15() {
-  await abrirAssistente();
-  const antes = mock.requisicoes.length;
-  await digitarPedidoArthena('Teste de conexão');
-  const verificacao = await emPainel(pgEnviarArthena);
-  assert.ok(verificacao.clicou, 'botão arthena-enviar não encontrado');
-  assert.ok(verificacao.desabilitado, 'arthena-enviar continuou ativo logo após o envio (risco de duplo envio)');
-  assert.ok(verificacao.carregando, 'arthena-carregando não apareceu durante o envio');
-  const desfecho = await esperarAte('a resposta da ARTHENA (até 60 s)', async () => {
-    const resultado = await textoDe('arthena-resultado');
-    if (resultado) return { tipo: 'resultado', texto: resultado };
-    const erro = await textoDe('arthena-erro');
-    if (erro) return { tipo: 'erro', texto: erro };
-    return false;
-  }, TEMPO.longo);
-  assert.strictEqual(desfecho.tipo, 'resultado', `ARTHENA falhou: ${desfecho.texto}`);
-  assert.ok(desfecho.texto.includes('RESPOSTA SIMULADA'), `resposta inesperada: "${desfecho.texto}"`);
-  const recebidas = mock.requisicoes.length - antes;
-  assert.strictEqual(recebidas, 1, `o núcleo recebeu ${recebidas} requisição(ões) para um envio`);
-  return 'resposta simulada recebida; envio único; botão bloqueado durante o envio';
-}
+  const antes = (await contasPainel()).length;
+  await clicar('botao-conectar-numero');
+  await esperarVisivel('confirmar-nova-conta', TEMPO.curto);
+  assert.ok(await emPainel(pgClicarBotaoComTexto, '[role="dialog"]', 'Instagram'), 'botão Instagram não encontrado no diálogo de conta nova');
+  await new Promise((resolver) => setTimeout(resolver, 300));
+  await clicar('confirmar-nova-conta');
+  await esperarAte('a conta do Instagram aparecer', async () => (await contasPainel()).length === antes + 1, TEMPO.medio);
+  await esperarVisivel('aba-publicar', TEMPO.medio);
+  await clicar('aba-publicar');
+  await esperarVisivel('painel-publicar', TEMPO.medio);
+  await esperarAte('a aba Publicar terminar de carregar', async () => !(await visivel('publicar-tentar-novo')) && (await existe('publicar-secao-legenda')), TEMPO.curto);
+  assert.ok(!(await visivel('publicar-tentar-novo')), `a aba Publicar abriu com erro: ${await textoDe('painel-publicar')}`);
+  assert.strictEqual(await emPainel(pgDesabilitado, seletorTid('publicar-executar')), true, 'Preparar ficou liberado sem arquivo');
 
-async function passoC16() {
-  const urlNucleo = `http://127.0.0.1:${mock.porta}`;
-  const urlFora = 'http://127.0.0.1:9';
-  await irParaConfiguracoes();
-  await abrirFormularioIa();
-  await esperarVisivel('campo-url-ia');
-  await digitar('campo-url-ia', urlFora);
-  await clicar('salvar-ia');
-  await esperarArquivo('configuracoes.json com a URL fora do ar', caminhoDados('configuracoes.json'), (cfg) => cfg?.ia?.urlBase === urlFora, 10000);
-  await fecharConfiguracoes();
-  try {
-    await abrirAssistente();
-    await digitarPedidoArthena('Teste');
-    await clicar('arthena-enviar');
-    const erro = await esperarAte('o aviso de erro da ARTHENA (até 30 s)', () => textoDe('arthena-erro'), TEMPO.medio);
-    assert.ok(erro.includes('não respondeu'), `mensagem de erro inesperada: "${erro}"`);
-    assert.ok(await visivel('arthena-tentar-novo'), 'o botão arthena-tentar-novo não apareceu');
-    return 'erro claro com botão de tentar novo';
-  } finally {
-    try {
-      await restaurarUrlDoNucleo(urlNucleo);
-    } catch (erro) {
-      registrar('C16 restauração', 'FAIL', `não restaurou a URL do núcleo: ${erro.message}`);
-    }
-  }
+  const legenda = 'Legenda de teste #exemplo #teste';
+  await digitar('publicar-legenda-campo', legenda);
+  await esperarAte('a contagem da legenda acompanhar o texto', async () => ((await textoDe('publicar-contagem-legenda')) ?? '').includes(`Legenda: ${legenda.length} de`), TEMPO.curto);
+  assert.ok(((await textoDe('publicar-contagem-legenda')) ?? '').includes('2 de'), `hashtags fora da contagem: ${await textoDe('publicar-contagem-legenda')}`);
+
+  await new Promise((resolver) => setTimeout(resolver, 300));
+  await clicar('publicar-salvar-modelo-abrir');
+  await esperarVisivel('publicar-modelo-nome');
+  await digitar('publicar-modelo-nome', 'Modelo de teste');
+  await new Promise((resolver) => setTimeout(resolver, 300));
+  await clicar('publicar-modelo-salvar');
+  await esperarAte('o modelo aparecer na lista', async () => (await textosDe('publicar-modelo-item')).some((t) => t.includes('Modelo de teste')), TEMPO.medio).catch(async (erro) => {
+    const toasts = await emPainel(pgTextos, '[data-sonner-toast]');
+    throw new Error(`${erro.message} Formulário: ${(await textoDe('publicar-modelo-formulario')) ?? 'fechado'}. Avisos: ${JSON.stringify(toasts)}`);
+  });
+
+  await digitar('publicar-legenda-campo', '');
+  await new Promise((resolver) => setTimeout(resolver, 300));
+  await clicar('publicar-modelo-usar');
+  await esperarAte('o modelo voltar para a legenda', async () => (await valorDe('publicar-legenda-campo')) === legenda, TEMPO.curto);
+
+  await clicar('publicar-modelo-excluir');
+  await esperarAte('a confirmação de excluir', () => emPainel(pgClicarBotaoComTexto, '[role="alertdialog"], [role="dialog"]', 'Sim, excluir'), TEMPO.curto);
+  await esperarAte('o modelo sair da lista', async () => (await textosDe('publicar-modelo-item')).length === 0, TEMPO.curto);
+  return 'conta do Instagram criada; sem arquivo, Preparar travado; contagem da legenda certa; modelo salvo, usado e excluído';
 }
 
 async function passoC17() {
@@ -1226,8 +1316,7 @@ async function passoC21() {
 async function roteiro() {
   await passo('C2 Painel carrega', passoC2);
   await passo('C3 Conta inicial', passoC3);
-  await passo('C4 IA por detecção', passoC4);
-  await passo('C5 Testar conexão', passoC5);
+  await passo('C4 CRM no Nexus simulado', passoC4);
   await passo('C6 Voltar ao painel', passoC6);
   await passo('C7 Contato aberto', passoC7);
   await passo('C8 Aba CRM Kanban', passoC8);
@@ -1236,10 +1325,14 @@ async function roteiro() {
   await passo('C11 Alternar contas', passoC11);
   await passo('C12 Respostas inseridas', passoC12);
   await passo('C13 Template de áudio salvo', passoC13);
+  await passo('C8b Etapa chega ao Nexus', passoC8b);
   await passo('C17 Janela Sobre', passoC17);
   await passo('C18 Limpar cache', passoC18);
   await passo('C19 Remover conta', passoC19);
   await passo('C20 Recolher painel', passoC20);
+  // Mais tempo: levar ao Kanban pode esperar a vaga do limite de 15 chamadas por minuto ao Nexus (até 30 s).
+  await passo('C14 Extrair grupo', passoC14, 80000);
+  await passo('C15 Publicar (tela)', passoC15, 30000);
   await passo('C21 Erros de tela', passoC21);
 }
 
@@ -1250,9 +1343,8 @@ async function main() {
   estado.pasta = await criarPastaTeste();
   console.log(`Pasta de teste: ${estado.pasta}`);
   try {
-    mock = await iniciarNucleoSimulado();
-    estado.arquivoEnv = path.join(estado.pasta, 'nucleo-teste.env');
-    await fsp.writeFile(estado.arquivoEnv, `API_SERVER_PORT=${mock.porta}\nAPI_SERVER_KEY=${CHAVE_TESTE}\n`, 'utf8');
+    mock = await iniciarNexusSimulado();
+    globalThis.__pedidosNexus = mock.pedidos;
     estado.urlFixture = pathToFileURL(PASTA_FIXTURE).href;
     estado.portaCdp = await portaLivre();
     logFd = fs.openSync(path.join(estado.pasta, 'electron.log'), 'w');
@@ -1264,7 +1356,7 @@ async function main() {
         await sincronizar();
         return conexaoDo('painel');
       },
-      TEMPO.longo,
+      TEMPO_ABERTURA,
     );
     await roteiro();
   } finally {
@@ -1286,4 +1378,12 @@ try {
 imprimirResumo();
 const codigoSaida = resultados.some((r) => r.resultado === 'FAIL') ? 1 : 0;
 // Saída explícita: sockets e temporizadores abertos não podem manter o processo vivo.
+if (process.env.E2E_DEPURAR_NEXUS) console.log('NEXUS', JSON.stringify(globalThis.__pedidosNexus ?? []));
+// Tudo passou: apaga a pasta desta execução (perfis do Electron acumulados deixam o disco lento e o teste instável).
+// Com falha, a pasta fica para investigar. E2E_MANTER_PASTA=1 mantém sempre.
+if (codigoSaida === 0 && estado.pasta !== '' && !process.env.E2E_MANTER_PASTA) {
+  await comLimite(fsp.rm(estado.pasta, { recursive: true, force: true, maxRetries: 3 }), 90000, 'apagar a pasta de teste').catch((erro) =>
+    console.log(`Não apaguei a pasta de teste (${erro.message}). Pode apagar à mão: ${estado.pasta}`),
+  );
+}
 process.stdout.write('', () => process.exit(codigoSaida));

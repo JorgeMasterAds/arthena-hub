@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { PanelRightClose, PanelRightOpen, Settings } from 'lucide-react';
 import { fotoDaConta, hexDaCor, plataformaDaConta } from '../../core/contas';
 import type { Conta, EstadoLayoutPainel, EstadoNaoLidas, EstadoPainel } from '../../core/tipos';
@@ -41,6 +41,7 @@ function IconeInstagram({ className }: { className?: string }) {
 export function FaixaContas() {
   const [estado, setEstado] = useState<EstadoPainel | null>(null);
   const [naoLidas, setNaoLidas] = useState<EstadoNaoLidas | null>(null);
+  const trocandoRef = useRef(false);
   const layout = useLayoutPainel();
   const compacto = ehModoCompacto(layout);
 
@@ -62,10 +63,15 @@ export function FaixaContas() {
   }, []);
 
   async function ativar(id: string) {
-    if (!estado || id === estado.contaAtivaId) return;
-    const r = await resultadoSeguro(window.arthenaZap.contas.ativar(id));
-    if (r.ok) setEstado(r.dados);
-    else avisar('erro', r.erro);
+    if (!estado || id === estado.contaAtivaId || trocandoRef.current) return;
+    trocandoRef.current = true;
+    try {
+      const r = await resultadoSeguro(window.arthenaZap.contas.ativar(id));
+      if (r.ok) setEstado(r.dados);
+      else avisar('erro', r.erro);
+    } finally {
+      trocandoRef.current = false;
+    }
   }
 
   async function abrirConfiguracoes() {

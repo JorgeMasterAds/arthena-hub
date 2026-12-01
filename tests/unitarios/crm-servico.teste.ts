@@ -382,6 +382,82 @@ describe('CRM: ações', () => {
     assert.deepEqual(escrita?.argumentos, { lead_id: 'L1', stage_id: 'S2' });
   });
 
+  it('mover: lead que está no Kanban carregado não é lido de novo antes da escrita', async () => {
+    const { servico } = await criar();
+    await configurar(servico);
+    const pedidos = servidorSimulado(TODAS_FERRAMENTAS, {
+      get_lead_pipeline: () => ({ stages: [{ id: 'S1', name: 'Novo' }, { id: 'S2', name: 'Proposta' }] }),
+      search_leads: () => ({ leads: [{ id: 'L1', name: 'Ana', phone: '5511999999999', stage_id: 'S1' }], total: 1 }),
+      get_lead: () => ({ lead: { id: 'L1', project_id: 'P1', name: 'Ana', stage_id: 'S2' }, tags: [] }),
+      update_lead: () => ({ lead: { id: 'L1' } }),
+    });
+    await servico.quadroKanban('c1');
+    const antes = pedidos.length;
+    await servico.mover('c1', 'L1', 'S2');
+    const ferramentas = pedidos.slice(antes).map((pedido) => pedido.ferramenta);
+    assert.equal(ferramentas[0], 'update_lead', `primeira chamada do mover: ${ferramentas.join(', ')}`);
+  });
+
+  it('mover: resposta da escrita com o lead completo dispensa a releitura', async () => {
+    const { servico } = await criar();
+    await configurar(servico);
+    const pedidos = servidorSimulado(TODAS_FERRAMENTAS, {
+      get_lead_pipeline: () => ({ stages: [{ id: 'S1', name: 'Novo' }, { id: 'S2', name: 'Proposta' }] }),
+      search_leads: () => ({ leads: [{ id: 'L1', name: 'Ana', phone: '5511999999999', stage_id: 'S1' }], total: 1 }),
+      update_lead: () => ({ lead: { id: 'L1', name: 'Ana', phone: '5511999999999', stage_id: 'S2' } }),
+    });
+    await servico.quadroKanban('c1');
+    const antes = pedidos.length;
+    const lead = await servico.mover('c1', 'L1', 'S2');
+    assert.deepEqual(pedidos.slice(antes).map((pedido) => pedido.ferramenta), ['update_lead']);
+    assert.equal(lead.nome, 'Ana');
+    assert.equal(lead.colunaId, 'S2');
+    assert.equal(lead.colunaNome, 'Proposta');
+  });
+
+  it('quadro: diz se trouxe todos os leads do projeto (abaixo do limite da busca)', async () => {
+    const { servico } = await criar();
+    await configurar(servico);
+    servidorSimulado(TODAS_FERRAMENTAS, {
+      get_lead_pipeline: () => ({ stages: [{ id: 'S1', name: 'Novo' }] }),
+      search_leads: () => ({ leads: [{ id: 'L1', name: 'Ana', phone: '5511999999999', stage_id: 'S1' }], total: 1 }),
+    });
+    assert.equal((await servico.quadroKanban('c1')).completo, true);
+  });
+
+  it('quadro: traz o total de leads do projeto quando o Nexus informa (para avisar que a lista foi cortada)', async () => {
+    const { servico } = await criar();
+    await configurar(servico);
+    servidorSimulado(TODAS_FERRAMENTAS, {
+      get_lead_pipeline: () => ({ stages: [{ id: 'S1', name: 'Novo' }] }),
+      search_leads: () => ({ leads: [{ id: 'L1', name: 'Ana', phone: '5511999999999', stage_id: 'S1' }], total: 350 }),
+    });
+    const quadro = await servico.quadroKanban('c1');
+    assert.equal(quadro.total, 350);
+    assert.equal(quadro.completo, false);
+    assert.equal((await servico.quadroKanban('c1')).total, 350);
+  });
+
+  it('criar lead já conferido no quadro completo: sem buscas antes; resposta com o lead dispensa a releitura', async () => {
+    const { servico } = await criar();
+    await configurar(servico);
+    const pedidos = servidorSimulado(TODAS_FERRAMENTAS, {
+      get_lead_pipeline: () => ({ stages: [{ id: 'S1', name: 'Novo' }] }),
+      search_leads: () => ({ leads: [], total: 0 }),
+      create_lead: (argumentos) => ({ lead: { id: 'N1', name: argumentos.name, phone: argumentos.phone, stage_id: 'S1' } }),
+    });
+    await servico.colunas('c1');
+    const antes = pedidos.length;
+    const lead = await servico.criarLead(
+      'c1',
+      { chave: '', chaves: [], nome: 'Pessoa Exemplo', telefone: '5500911110001', colunaId: 'S1' },
+      { jaConferido: true },
+    );
+    assert.deepEqual(pedidos.slice(antes).map((pedido) => pedido.ferramenta), ['create_lead']);
+    assert.equal(lead.id, 'N1');
+    assert.equal(lead.nome, 'Pessoa Exemplo');
+  });
+
   it('etiquetar envia a etiqueta em lista; remover usa untag_lead', async () => {
     const { servico } = await criar();
     await configurar(servico);

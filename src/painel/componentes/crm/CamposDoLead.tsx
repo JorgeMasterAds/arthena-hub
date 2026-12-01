@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CampoLead, FichaLead, LeadCrm, SituacaoLeadDaConversa, TipoCampoLead } from '../../../core/tipos';
 import { avisar } from '../../lib/avisos';
 import { resultadoSeguro } from '../../ponte';
@@ -143,10 +143,14 @@ export function CamposDoLead({ contaId, leadId, campos, onSalvo }: PropsCamposDo
   const [rascunho, setRascunho] = useState<Record<string, string>>(() => valoresIniciais(campos));
   const [salvando, setSalvando] = useState(false);
 
-  // Depois de uma gravação a ficha volta com os valores do Nexus; a tela acompanha.
+  // Depois de uma gravação a ficha volta com os valores do Nexus; a tela acompanha. Só zera o rascunho quando o
+  // conteúdo muda (outro lead ou valores novos), não quando a lista chega como um array novo com os mesmos dados.
+  const assinatura = `${leadId}\u0002${campos.map((campo) => `${campo.nome}\u0001${campo.valor}`).join('\u0002')}`;
+  const camposRef = useRef(campos);
+  camposRef.current = campos;
   useEffect(() => {
-    setRascunho(valoresIniciais(campos));
-  }, [campos]);
+    setRascunho(valoresIniciais(camposRef.current));
+  }, [assinatura]);
 
   const alterados = campos.filter((campo) => (rascunho[campo.nome] ?? '') !== campo.valor);
 

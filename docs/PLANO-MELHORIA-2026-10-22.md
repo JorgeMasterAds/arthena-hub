@@ -1,3 +1,5 @@
+> Histórico: IA, Transcrição, Agentes e servidor MCP foram removidos do app em 26/11/2026.
+
 # Arthena Hub: plano de melhoria (22/10/2026)
 
 > **Para agentes:** use superpowers:subagent-driven-development (ou superpowers:executing-plans) para executar tarefa por tarefa. Passos com `- [ ]`.

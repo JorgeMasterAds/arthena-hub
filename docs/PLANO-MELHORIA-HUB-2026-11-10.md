@@ -1,3 +1,5 @@
+> Histórico: IA, Transcrição, Agentes e servidor MCP foram removidos do app em 26/11/2026.
+
 # Plano de melhoria do Arthena Hub (WhatsApp e Instagram), 10/11/2026
 
 Branch: `melhoria/hub-loop`. Executado em loop a cada 20 min, um item por rodada.

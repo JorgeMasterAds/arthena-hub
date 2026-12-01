@@ -38,3 +38,28 @@ export function alvoDeLead(lead: LeadCrm): AlvoLead {
     etiquetas: lead.etiquetas,
   };
 }
+
+/** Texto para comparar: minúsculas e sem acento ("José Ávila" vira "jose avila"). */
+function normalizarBusca(texto: string): string {
+  return texto.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+}
+
+/** Dígitos mínimos para a busca casar com telefone: "1" sozinho não pode achar todo mundo. */
+const DIGITOS_MINIMOS_TELEFONE = 4;
+
+/**
+ * Filtro do Kanban: nome e etiquetas sem acento e sem diferença de maiúsculas; telefone pelos dígitos, então
+ * "(11) 98765" acha "5511987650001". Busca vazia devolve todos.
+ */
+export function filtrarLeadsDoKanban(leads: LeadCrm[], busca: string): LeadCrm[] {
+  const termo = normalizarBusca(busca.trim());
+  if (termo === '') return leads;
+  const digitos = busca.replace(/\D/g, '');
+  const buscaTelefone = digitos.length >= DIGITOS_MINIMOS_TELEFONE;
+  return leads.filter(
+    (lead) =>
+      normalizarBusca(lead.nome).includes(termo) ||
+      lead.etiquetas.some((etiqueta) => normalizarBusca(etiqueta).includes(termo)) ||
+      (buscaTelefone && (lead.telefone ?? '').replace(/\D/g, '').includes(digitos)),
+  );
+}

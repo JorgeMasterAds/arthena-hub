@@ -28,6 +28,7 @@ import {
 } from '../componentes/ui/dialog';
 import type { AbaContatoSemLead } from '../componentes/crm/DialogoContatoSemLead';
 import { DialogoDetalheLead } from '../componentes/crm/DialogoDetalheLead';
+import { filtrarLeadsDoKanban } from '../componentes/crm/modelo-crm';
 import { avisar } from '../lib/avisos';
 import { cn } from '../lib/utils';
 import { resultadoSeguro } from '../ponte';
@@ -107,12 +108,14 @@ function LinhaDeSoltura({ posicao }: { posicao: 'topo' | 'fundo' }) {
  * Kanban de cada conta, guardado enquanto o app estiver aberto. Ao voltar para a aba, colunas e leads aparecem na
  * hora e a lista é atualizada por trás.
  */
-const quadrosGuardados = new Map<string, { colunas: ColunaCrm[]; leads: LeadCrm[] }>();
+const quadrosGuardados = new Map<string, { colunas: ColunaCrm[]; leads: LeadCrm[]; total?: number }>();
 
 export function TelaCrm({ contaId, contatoAberto, nomeProjeto, onAbrirProjeto }: PropsTelaCrm) {
   const [colunas, setColunas] = useState<ColunaCrm[]>(() => quadrosGuardados.get(contaId)?.colunas ?? []);
   const [leads, setLeads] = useState<LeadCrm[]>(() => quadrosGuardados.get(contaId)?.leads ?? []);
   const [carregando, setCarregando] = useState(() => !quadrosGuardados.has(contaId));
+  // Total de leads do projeto (quando o Nexus informa): acima do que veio, a lista foi cortada.
+  const [totalDoProjeto, setTotalDoProjeto] = useState<number | null>(() => quadrosGuardados.get(contaId)?.total ?? null);
   const [atualizando, setAtualizando] = useState(false);
   const [erro, setErro] = useState<{ mensagem: string; codigo: string | null } | null>(null);
   const [busca, setBusca] = useState('');
@@ -154,7 +157,7 @@ export function TelaCrm({ contaId, contatoAberto, nomeProjeto, onAbrirProjeto }:
 
       const resultado = await resultadoSeguro(window.arthenaZap.crm.quadroKanban(conta, { atualizar: forcarAtualizacao }));
       if (resultado.ok) {
-        quadrosGuardados.set(conta, { colunas: resultado.dados.colunas, leads: resultado.dados.leads });
+        quadrosGuardados.set(conta, { colunas: resultado.dados.colunas, leads: resultado.dados.leads, total: resultado.dados.total });
       }
       if (contaAtualRef.current !== conta) return;
       setCarregando(false);
@@ -166,6 +169,7 @@ export function TelaCrm({ contaId, contatoAberto, nomeProjeto, onAbrirProjeto }:
       }
       setColunas(resultado.dados.colunas);
       setLeads(resultado.dados.leads);
+      setTotalDoProjeto(resultado.dados.total ?? null);
     },
     [contaId],
   );
@@ -176,6 +180,7 @@ export function TelaCrm({ contaId, contatoAberto, nomeProjeto, onAbrirProjeto }:
     const guardado = quadrosGuardados.get(contaId);
     setColunas(guardado?.colunas ?? []);
     setLeads(guardado?.leads ?? []);
+    setTotalDoProjeto(guardado?.total ?? null);
     setCarregando(guardado === undefined);
     setAtualizando(false);
     setErro(null);
@@ -185,6 +190,7 @@ export function TelaCrm({ contaId, contatoAberto, nomeProjeto, onAbrirProjeto }:
     alvoRef.current = null;
     setArrastandoId(null);
     setAlvoSoltura(null);
+    setMovendoLeadId(null);
     void carregarQuadro(false);
   }, [carregarQuadro, contaId]);
 
@@ -214,16 +220,7 @@ export function TelaCrm({ contaId, contatoAberto, nomeProjeto, onAbrirProjeto }:
     };
   }, [contaId, contatoAberto, leads.length, versaoConversa]);
 
-  const leadsFiltrados = useMemo(() => {
-    const termo = busca.trim().toLowerCase();
-    if (termo === '') return leads;
-    return leads.filter(
-      (lead) =>
-        lead.nome.toLowerCase().includes(termo) ||
-        (lead.telefone ?? '').toLowerCase().includes(termo) ||
-        lead.etiquetas.some((et) => et.toLowerCase().includes(termo)),
-    );
-  }, [leads, busca]);
+  const leadsFiltrados = useMemo(() => filtrarLeadsDoKanban(leads, busca), [leads, busca]);
 
   const leadsPorColuna = useMemo(() => {
     const mapa = new Map<string, LeadCrm[]>();
@@ -307,7 +304,7 @@ export function TelaCrm({ contaId, contatoAberto, nomeProjeto, onAbrirProjeto }:
     // Atualização otimista imediata na coluna
     const anterior = leads;
     const novaColuna = colunas.find((c) => c.id === novaColunaId);
-    setLeads((atuais) =>
+    atualizarLeads((atuais) =>
       atuais.map((item) =>
         item.id === lead.id ? { ...item, colunaId: novaColunaId, colunaNome: novaColuna?.nome ?? item.colunaNome } : item,
       ),
@@ -315,8 +312,10 @@ export function TelaCrm({ contaId, contatoAberto, nomeProjeto, onAbrirProjeto }:
 
     const r = await resultadoSeguro(window.arthenaZap.crm.mover(contaId, lead.id, novaColunaId));
     setMovendoLeadId(null);
+    // Conta trocada durante o envio: não mexe na lista da conta que está na tela agora.
+    if (contaAtualRef.current !== contaId) return;
     if (!r.ok) {
-      setLeads(anterior);
+      atualizarLeads(() => anterior);
       avisar('erro', r.erro);
       return;
     }
@@ -384,6 +383,11 @@ export function TelaCrm({ contaId, contatoAberto, nomeProjeto, onAbrirProjeto }:
 
   /** Dados de um lead que o detalhe gravou no Nexus (etapa, contato, etiquetas): o card da lista acompanha. */
   function aoAtualizarLead(atualizado: LeadCrm): void {
+    // Sem nome na resposta, a ficha não foi relida depois da gravação: não mostra card vazio, recarrega o quadro.
+    if (atualizado.nome === '') {
+      void carregarQuadro(true);
+      return;
+    }
     atualizarLeads((atuais) => atuais.map((item) => (item.id === atualizado.id ? atualizado : item)));
   }
 
@@ -507,6 +511,12 @@ export function TelaCrm({ contaId, contatoAberto, nomeProjeto, onAbrirProjeto }:
                 Criar lead
               </Button>
             </div>
+          ) : null}
+
+          {totalDoProjeto !== null && totalDoProjeto > leads.length ? (
+            <p className="rounded-[var(--radius)] border border-border bg-card/60 px-3 py-2 text-[12px] text-muted-foreground" data-testid="crm-lista-cortada">
+              Mostrando {leads.length.toLocaleString('pt-BR')} de {totalDoProjeto.toLocaleString('pt-BR')} leads do projeto. Para achar um lead que não aparece, abra a conversa dele ou busque no Nexus.
+            </p>
           ) : null}
 
           {avisoConversa !== null ? (
@@ -672,6 +682,8 @@ export function TelaCrm({ contaId, contatoAberto, nomeProjeto, onAbrirProjeto }:
                           data-lead-id={lead.id}
                           draggable
                           tabIndex={0}
+                          role="button"
+                          aria-label={`Abrir lead ${lead.nome}`}
                           aria-haspopup="dialog"
                           title="Abrir lead. Arraste para mudar a ordem nesta etapa."
                           onClick={() => setLeadAbertoId(lead.id)}

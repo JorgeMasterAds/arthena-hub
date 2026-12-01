@@ -735,6 +735,7 @@ function PainelPublicar({ contaId }: { contaId: string }) {
                       variante="fantasma"
                       tamanho="pequeno"
                       disabled={parado}
+                      aria-label={`Cancelar o lembrete de ${formatarDataHora(lembrete.quando)}`}
                       onClick={() => setLembreteParaCancelar(lembrete)}
                       data-testid="publicar-lembrete-cancelar"
                     >

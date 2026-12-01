@@ -1,3 +1,5 @@
+> Histórico: IA, Transcrição, Agentes e servidor MCP foram removidos do app em 26/11/2026.
+
 # Arthena Hub: plano (27/10/2026)
 
 App separado, mesmo repositório. Várias contas do Instagram, cada uma com sessão própria (como um navegador por conta), trocadas pela faixa de fotos à esquerda. Ícone "AINS" com degradê do Instagram. Código novo em `src/insta/`; o Arthena Hub não é alterado.

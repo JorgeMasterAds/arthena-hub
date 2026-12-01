@@ -6,15 +6,11 @@
 
 | Status | Frente | O que já existe | O que falta |
 |---|---|---|---|
-| ✅ | Transcrição de áudio (Whisper local) | Teste real passou (ffmpeg e modelo) | Nada |
 | ✅ | CRM com o Nexus | Conexão, preset, menu de botão direito (mover lead, nota, etiqueta). Teste real só de leitura passou (8 projetos, funil de 6 colunas, 5 leads). 320 testes unitários passaram | Cobertura do menu no teste completo. Telefone só é achado se estiver salvo só com números |
-| ✅ | Agentes (closer da Saúde em Contexto) | Conector com leitura real do n8n (224 testes unitários) | Validar a ordem das mensagens na Evolution real |
-| 🟡 | Aba Agentes (closer e SDR Instagram) | Backend dos dois conectores concluído | Verificação na tela ainda não feita |
 | 🟡 | Integrações (tela, cartões, formulários, barra de ações) | Tela e 6 botões da barra prontos, sem erro nos arquivos novos | Ver a tela rodando (ainda sem captura) |
 | ⚠️ | Trilho de contas à esquerda e painel à direita | `janelas.ts` reescrito | Fiação no `index.ts`. Limpar o cabeçalho antigo do registro de canais |
 | ⚠️ | Contador de não lidas por conta | Serviço e 41 testes passam | Seletor na página do WhatsApp, badge no trilho, ícone da barra, notificação por conta. O sinal que o agente esperava nunca foi escrito |
 | ⚠️ | Botões dentro do WhatsApp Web (Az no cabeçalho, ao lado da caixa, botão direito) | Ações da página e 47 testes passam | Orquestrador (reinjeção com debounce), menu do cabeçalho com chip da etapa, botão ao lado da caixa (só insere), menu de botão direito |
-| ⚠️ | MCP próprio do ARTHENA | Servidor local, ferramentas e confirmações (arquivos existem) | Token por conexão. Revogar e desconectar apagam as permissões. Reescrever testes das ferramentas. Agente parou no meio |
 | ⚠️ | Lembretes e aba Notas | Motor de lembretes e 41 testes passam | Aba Notas (`Notas.tsx`) |
 | ⚠️ | Notas de exemplo e troca de selects | Arquivos de modelos de nota existem | Não verificado (agente parou no meio). Conferir se sobrou select nativo |
 | ❌ | Testes de ponta a ponta com Nexus, n8n e Evolution simulados | Nada rodado nesta versão | Escrever e rodar |
@@ -40,7 +36,6 @@ Três erros, todos em `src/desktop/index.ts` (presentes nas duas branches):
 **14/10 (tarde):** categorias de contato (Cliente, Potencial cliente, nova categoria), menu do botão direito no número (renomear, cor, reconectar, limpar cache, remover com duas confirmações), tarefas do contato no Nexus (`create_crm_task`) e lembretes na aba Notas. Gravação de negócio e de tarefa conferida só pelo esquema das ferramentas do Nexus; falta um teste real com um contato do senhor.
 
 **Fase B: terminar o que parou**
-4. [ ] MCP próprio: token por conexão; revogar e desconectar apagam as permissões; testes das ferramentas.
 5. [ ] Trilho de contas e painel à direita: fiação completa no `index.ts`.
 6. [x] Contador de não lidas: título da página, selo na faixa (verificado em 14/10), ícone da barra e notificação por conta. Falta só validar com WhatsApp real.
 7. [x] Botões dentro do WhatsApp Web (14/10): botão Az no cabeçalho com chip da etapa, botão de respostas ao lado da caixa, botão direito na lista e na mensagem. Validado no WhatsApp simulado; falta conferir no WhatsApp real (seletores da lista de conversas).

@@ -135,6 +135,11 @@ export interface ServicoCrm extends AdaptadorIntegracao {
   criarLead(
     contaId: ContaId,
     dados: { chave: string; chaves: string[]; nome: string; telefone: string; email?: string; colunaId?: string },
+    /**
+     * jaConferido: quem chama já comparou o telefone com a lista completa de leads do projeto (quadro completo),
+     * então a busca de lead repetido é dispensada. Usado ao levar muitos leads de uma vez (Extrair grupo).
+     */
+    opcoes?: { jaConferido?: boolean },
   ): Promise<LeadCrm>;
   /** Liga o contato a um lead do projeto e grava o vínculo com a conversa. */
   vincularLead(contaId: ContaId, contato: { chave: string; chaves: string[] }, leadId: string): Promise<LeadCrm>;
@@ -171,6 +176,8 @@ const VALIDADE_LEAD_MS = 5 * 60_000;
 const VALIDADE_LISTAS_MS = 10 * 60_000;
 /** Quantos segundos esperar quando o Nexus não diz (o limite é por minuto). */
 const SEGUNDOS_PADRAO_LIMITE = 60;
+/** Leads que o quadro pede numa busca. */
+const LIMITE_LEADS_DO_QUADRO = 200;
 /** Quantos leads a busca pelo telefone da conversa traz. */
 const LIMITE_BUSCA_TELEFONE = 100;
 /** Quantos leads a busca da tela traz. */
@@ -692,6 +699,10 @@ export function criarServicoCrm(deps: DependenciasCrm): ServicoCrm {
     cache.invalidarLeadPorId(contaId, leadId);
     // A ficha crua do lead fica guardada sob o projeto, não sob a conta: tira por lead em todas as contas.
     cache.invalidarLeadEmTodas(leadId);
+    // O Kanban mostra nome, valor e etiquetas do lead: a lista guardada da conta também deixa de valer.
+    cache.invalidarLista(contaId, 'kanbanLeads');
+    cache.invalidarLista(contaId, 'kanbanCompleto');
+    cache.invalidarLista(contaId, 'kanbanTotal');
   }
 
   async function lerConfiguracaoParaTeste(): Promise<{ cfg: ConfiguracaoCrmSalva; bearer: string } | null> {
@@ -1182,21 +1193,36 @@ export function criarServicoCrm(deps: DependenciasCrm): ServicoCrm {
       }
       const colunas = await lerColunas(contaId, cliente, cfg, projeto);
       let leads = cache.obterLista<LeadCrm[]>(contaId, 'kanbanLeads');
+      let completo = cache.obterLista<boolean>(contaId, 'kanbanCompleto') === true;
+      let total = cache.obterLista<number>(contaId, 'kanbanTotal') ?? null;
       if (leads === undefined) {
         const bruto = await chamarOperacao(cliente, cfg.mapa, 'buscarLead', {
           projeto,
-          limite: 200,
+          limite: LIMITE_LEADS_DO_QUADRO,
         });
         const normalizados = normalizarLeads(bruto, origemDoNexus(cfg));
         if (normalizados === null) {
           throw new ErroApp(MENSAGEM_RESPOSTA_INVALIDA, 'RESPOSTA_INVALIDA');
         }
         leads = normalizados;
+        // Completo só quando o Nexus informa o total e a lista bate com ele: sem o total, não dá para saber.
+        total =
+          typeof bruto === 'object' && bruto !== null && typeof (bruto as { total?: unknown }).total === 'number'
+            ? (bruto as { total: number }).total
+            : null;
+        completo = total !== null && normalizados.length >= total;
         cache.guardarLista(contaId, 'kanbanLeads', leads, 60_000);
+        cache.guardarLista(contaId, 'kanbanCompleto', completo, 60_000);
+        if (total !== null) cache.guardarLista(contaId, 'kanbanTotal', total, 60_000);
       }
       // A ordem escolhida na tela vale por cima da que o Nexus trouxe (o Nexus não tem posição de card).
       const ordem = lerOrdemKanban(await lerJson<unknown>(arquivoOrdem, {}));
-      return { colunas, leads: ordenarLeadsDoKanban(leads, colunas.map((coluna) => coluna.id), ordem[projeto] ?? {}) };
+      return {
+        colunas,
+        leads: ordenarLeadsDoKanban(leads, colunas.map((coluna) => coluna.id), ordem[projeto] ?? {}),
+        completo,
+        ...(total !== null ? { total } : {}),
+      };
     },
 
     async ficha(contaId, leadId) {
@@ -1318,7 +1344,7 @@ export function criarServicoCrm(deps: DependenciasCrm): ServicoCrm {
       return lerNegocio(cliente, cfg, projeto, lead);
     },
 
-    async criarLead(contaId, dados) {
+    async criarLead(contaId, dados, opcoes) {
       const nome = dados.nome.trim();
       if (nome === '') {
         throw new ErroApp(MENSAGEM_NOME_LEAD_VAZIO, 'DADOS_INVALIDOS');
@@ -1345,7 +1371,8 @@ export function criarServicoCrm(deps: DependenciasCrm): ServicoCrm {
       const chaves = chavesBase.length > 0 ? chavesBase : [chaveFinal];
       // Antes de criar, confere se o contato já tem lead. A busca é a de agora, sem cache: não cria lead repetido.
       const contato: ContatoDaConversa = { telefone, nome, chaves };
-      const existente = await acharLeadDoContato(cliente, cfg, projeto, contaId, contato, false);
+      const existente =
+        opcoes?.jaConferido === true ? null : await acharLeadDoContato(cliente, cfg, projeto, contaId, contato, false);
       if (existente !== null) {
         cache.invalidarLista(contaId, 'kanbanLeads');
         return ligarLeadAoContato(cliente, cfg, contaId, chaveFinal, chaves, existente.lead.id, existente.lead);
@@ -1369,7 +1396,12 @@ export function criarServicoCrm(deps: DependenciasCrm): ServicoCrm {
       cache.invalidarLista(contaId, 'kanbanLeads');
       // O id do lead criado pode vir em lead.id, id ou data.id. Se não vier em nenhum, procura pelo telefone.
       let leadId = idDoLeadCriado(resposta);
-      let criado: LeadCrm | null = null;
+      // Resposta com o lead inteiro (com nome) dispensa a releitura da ficha: uma chamada a menos ao Nexus.
+      const daResposta = normalizarLead(leadDaResposta(resposta), origemDoNexus(cfg));
+      let criado: LeadCrm | null =
+        daResposta !== null && daResposta.nome !== '' && daResposta.id === leadId
+          ? { ...daResposta, colunaId: daResposta.colunaId ?? etapaEscolhida.id, colunaNome: daResposta.colunaNome ?? etapaEscolhida.nome }
+          : null;
       if (leadId === null) {
         const achado = await buscarLeadPorTelefone(cliente, cfg, projeto, telefone);
         if (achado === null) {
@@ -1497,11 +1529,22 @@ export function criarServicoCrm(deps: DependenciasCrm): ServicoCrm {
       const coluna = exigirTexto(colunaId, MENSAGEM_ID_VAZIO);
       const { cfg, cliente } = await exigirCliente();
       const projeto = exigirProjeto(cfg, contaId);
-      await conferirLeadDoProjeto(cliente, cfg, projeto, lead);
+      // Lead do Kanban carregado já veio da busca filtrada pelo projeto da conta: não precisa ler a ficha para conferir.
+      // Cada consulta a menos conta: o app faz no máximo 15 chamadas por minuto ao Nexus.
+      const doQuadro = cache.obterLista<LeadCrm[]>(contaId, 'kanbanLeads')?.some((item) => item.id === lead) === true;
+      if (!doQuadro) {
+        await conferirLeadDoProjeto(cliente, cfg, projeto, lead);
+      }
       await conferirEtapa(contaId, cliente, cfg, projeto, coluna);
       const escrita = await chamarOperacao(cliente, cfg.mapa, 'moverLead', { leadId: lead, colunaId: coluna });
       invalidarLead(contaId, lead);
       cache.invalidarLista(contaId, 'kanbanLeads');
+      // Resposta da escrita com o lead inteiro (nome e etapa nova) dispensa a releitura da ficha.
+      const daEscrita = normalizarLead(leadDaResposta(escrita), origemDoNexus(cfg));
+      if (daEscrita !== null && daEscrita.nome !== '' && daEscrita.colunaId === coluna) {
+        const nomeDaEtapa = cache.obterLista<ColunaCrm[]>(contaId, 'colunas')?.find((item) => item.id === coluna)?.nome ?? null;
+        return { ...daEscrita, colunaNome: daEscrita.colunaNome ?? nomeDaEtapa };
+      }
       return (await lerLeadAtual(cliente, cfg, lead)) ?? leadDaEscrita(escrita, cfg, lead);
     },
 

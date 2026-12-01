@@ -1,5 +1,5 @@
 import { app, dialog } from 'electron';
-import { writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CANAIS } from '../core/canais';
 import { ErroApp } from '../core/erros';
@@ -53,15 +53,23 @@ export function registrarIpcExtrairGrupo(canal: CanalIpc, deps: DependenciasIpcE
       }
       return comPrazo(vista.webContents.executeJavaScript(script), PRAZO_PASSO_MS);
     },
-    escolherArquivo: (nomeSugerido: string): Promise<string | null> =>
-      deps.janelas().aguardarEscolhaDeArquivo(async () => {
+    escolherArquivo: async (nomeSugerido: string): Promise<string | null> => {
+      // Só no teste automatizado (pasta de teste definida): salva direto na pasta de teste, sem o diálogo do sistema,
+      // que o teste não consegue clicar. Em uso normal a variável não existe e o diálogo sempre aparece.
+      const pastaTeste = process.env.ARTHENA_ZAP_PASTA_TESTE?.trim();
+      if (pastaTeste) {
+        await mkdir(join(pastaTeste, 'Downloads'), { recursive: true });
+        return join(pastaTeste, 'Downloads', nomeSugerido);
+      }
+      return deps.janelas().aguardarEscolhaDeArquivo(async () => {
         const escolha = await dialog.showSaveDialog(deps.janelas().janela, {
           title: 'Salvar leads do grupo',
           defaultPath: join(app.getPath('downloads'), nomeSugerido),
           filters: [{ name: 'Planilha CSV', extensions: ['csv'] }],
         });
         return escolha.canceled || escolha.filePath === '' ? null : escolha.filePath;
-      }),
+      });
+    },
     gravarArquivo: (caminho: string, conteudo: string): Promise<void> => writeFile(caminho, conteudo, 'utf8'),
     progresso: (evento) => deps.janelas().enviarParaPainel(CANAIS.extrairGrupo.progresso, evento),
   });

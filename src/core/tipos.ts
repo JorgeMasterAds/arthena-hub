@@ -387,6 +387,8 @@ export interface ProgressoExtracaoGrupo {
   etapa: 'lendo' | 'salvar' | 'kanban';
   atual: number;
   total: number | null;
+  /** No Kanban: segundos de pausa pedidos pelo limite de chamadas do Nexus antes de tentar o mesmo lead de novo. */
+  esperaSegundos?: number;
 }
 
 /** Resposta de uma página do WhatsApp a um pedido do processo principal. */
@@ -448,6 +450,10 @@ export interface ArquivoAudioEscolhido {
 export interface QuadroKanbanCrm {
   colunas: ColunaCrm[];
   leads: LeadCrm[];
+  /** true quando a busca trouxe todos os leads do projeto (o Nexus informou o total e a lista bate com ele). */
+  completo?: boolean;
+  /** Total de leads do projeto, quando o Nexus informa. Maior que leads.length quando a lista foi cortada. */
+  total?: number;
 }
 
 // ---------- Integrações ----------
