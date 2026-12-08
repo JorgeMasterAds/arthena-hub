@@ -144,11 +144,11 @@ function conferirArquivo(tipo: TipoPublicacao, arquivo: ArquivoPublicacao, aviso
   const duracao = arquivo.duracaoSegundos;
   if (duracao !== null) {
     if (tipo === 'reel' && duracao > DURACAO_MAXIMA_REEL_S) {
-      aviso(`${nome} tem ${formatarDuracao(duracao)}. O Reel aceita até ${DURACAO_MAXIMA_REEL_S} segundos.`);
+      aviso(`${nome} tem ${duracaoParaAviso(duracao, 'acima')}. O Reel aceita até ${DURACAO_MAXIMA_REEL_S} segundos.`);
     } else if (tipo === 'reel' && duracao < DURACAO_MINIMA_REEL_S) {
-      aviso(`${nome} tem ${formatarDuracao(duracao)}. O mínimo recomendado para Reel é ${DURACAO_MINIMA_REEL_S} segundos.`);
+      aviso(`${nome} tem ${duracaoParaAviso(duracao, 'abaixo')}. O mínimo recomendado para Reel é ${DURACAO_MINIMA_REEL_S} segundos.`);
     } else if (tipo === 'story' && duracao > DURACAO_MAXIMA_STORY_S) {
-      aviso(`${nome} tem ${formatarDuracao(duracao)}. Cada story aceita até ${DURACAO_MAXIMA_STORY_S} segundos: corte o vídeo.`);
+      aviso(`${nome} tem ${duracaoParaAviso(duracao, 'acima')}. Cada story aceita até ${DURACAO_MAXIMA_STORY_S} segundos: corte o vídeo.`);
     }
   }
   if (arquivo.tamanhoBytes > LIMITE_BYTES_VIDEO) aviso(`${nome} passa de 4 GB. O Instagram pode recusar.`);
@@ -260,6 +260,21 @@ export function formatarDuracao(segundos: number): string {
   const minutos = Math.floor(total / 60);
   const resto = total % 60;
   return minutos > 0 ? `${minutos} min ${resto} s` : `${resto} s`;
+}
+
+/**
+ * Duração no aviso de limite, com décimo de segundo quando não é inteira: "1 min 30,4 s", "2,6 s". Arredondar para o
+ * segundo cheio fazia o aviso contradizer o limite ("tem 1 min 30 s. O Reel aceita até 90 segundos"). Acima do limite
+ * o décimo arredonda para cima; abaixo do mínimo, para baixo: o número mostrado nunca cai dentro do limite.
+ */
+export function duracaoParaAviso(segundos: number, lado: 'acima' | 'abaixo'): string {
+  // A folga de 1e-6 evita o erro de ponto flutuante (0,7 x 10 dá 7,000000000000001, que subiria para 8).
+  const bruto = Math.max(0, segundos) * 10;
+  const decimos = lado === 'acima' ? Math.ceil(bruto - 1e-6) : Math.floor(bruto + 1e-6);
+  const minutos = Math.floor(decimos / 600);
+  const resto = (decimos - minutos * 600) / 10;
+  const textoResto = `${String(resto).replace('.', ',')} s`;
+  return minutos > 0 ? `${minutos} min ${textoResto}` : textoResto;
 }
 
 /** Número com separador de milhar do português: 2200 vira 2.200. */

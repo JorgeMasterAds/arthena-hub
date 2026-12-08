@@ -133,6 +133,7 @@ export function TelaCrm({ contaId, contatoAberto, nomeProjeto, onAbrirProjeto }:
   // Contato aberto na conversa atual do WhatsApp (para pré-preencher criação ou destacar card)
   const [leadConversaId, setLeadConversaId] = useState<string | null>(null);
   const [contatoSemLeadAtual, setContatoSemLeadAtual] = useState<ContatoSemLead | null>(null);
+  const conversasVistasRef = useRef(new Map<string, { leadId: string | null; contato: typeof contatoSemLeadAtual }>());
   const [avisoConversa, setAvisoConversa] = useState<string | null>(null);
   const [versaoConversa, setVersaoConversa] = useState(0);
 
@@ -203,16 +204,26 @@ export function TelaCrm({ contaId, contatoAberto, nomeProjeto, onAbrirProjeto }:
     if (contatoAberto === null) {
       return;
     }
+    // Conversa já consultada: mostra a resposta guardada na hora e só confirma por trás.
+    const chaveCache = `${contaId}|${contatoAberto}`;
+    const guardado = conversasVistasRef.current.get(chaveCache);
+    if (guardado !== undefined) {
+      setLeadConversaId(guardado.leadId);
+      setContatoSemLeadAtual(guardado.contato);
+    }
     let ativo = true;
     void resultadoSeguro(window.arthenaZap.crm.leadDaConversa(contaId)).then((r) => {
       if (!ativo || !r.ok) return;
-      if (r.dados.situacao === 'encontrado' && r.dados.lead) {
-        setLeadConversaId(r.dados.lead.id);
+      const leadId = r.dados.situacao === 'encontrado' && r.dados.lead ? r.dados.lead.id : null;
+      const semLeadAtual = leadId === null && r.dados.situacao !== 'grupo' ? (r.dados.contato ?? null) : null;
+      conversasVistasRef.current.set(chaveCache, { leadId, contato: semLeadAtual });
+      setLeadConversaId(leadId);
+      setContatoSemLeadAtual(semLeadAtual);
+      if (leadId !== null) {
+        return;
       } else if (r.dados.situacao === 'grupo') {
         // Grupo não é contato único: sem sugestão de lead, só o aviso.
         setAvisoConversa(r.dados.mensagem);
-      } else if (r.dados.contato) {
-        setContatoSemLeadAtual(r.dados.contato);
       }
     });
     return () => {
@@ -492,15 +503,19 @@ export function TelaCrm({ contaId, contatoAberto, nomeProjeto, onAbrirProjeto }:
         </CartaoLuz>
       ) : (
         <>
-          {contatoSemLeadAtual !== null && contatoAberto !== null ? (
+          {contatoAberto !== null && avisoConversa === null ? (
+            // Altura fixa: o quadro abaixo não se mexe enquanto a conversa é consultada.
             <div
-              className="flex items-center justify-between gap-2 rounded-[var(--radius)] border border-primary/30 bg-primary/8 px-3 py-2"
+              className="flex h-[52px] shrink-0 items-center justify-between gap-2 rounded-[var(--radius)] border border-primary/30 bg-primary/8 px-3 py-2"
               data-testid="crm-sugestao-conversa"
             >
               <div className="flex min-w-0 flex-col">
                 <span className="truncate text-[12px] font-medium text-foreground">{contatoAberto}</span>
-                <span className="text-[11px] text-muted-foreground">Ainda não está neste Kanban</span>
+                <span className="text-[11px] text-muted-foreground">
+                  {contatoSemLeadAtual !== null ? 'Ainda não está neste Kanban' : leadConversaId !== null ? 'Já tem lead no CRM' : 'Consultando o CRM...'}
+                </span>
               </div>
+              {contatoSemLeadAtual !== null ? (
               <Button
                 variante="primario"
                 tamanho="pequeno"
@@ -510,6 +525,7 @@ export function TelaCrm({ contaId, contatoAberto, nomeProjeto, onAbrirProjeto }:
                 <Plus className="size-3.5" />
                 Criar lead
               </Button>
+              ) : null}
             </div>
           ) : null}
 

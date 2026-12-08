@@ -2,6 +2,7 @@
 // O registro já confere os dados recebidos. O serviço, por ora, recusa com 'Em construção.'.
 import { CANAIS } from '../core/canais';
 import { idContaValido } from '../core/contas';
+import { minutosParaDormirValido } from '../core/modo-dormir';
 import type { ContaId, Preferencias } from '../core/tipos';
 import { type CanalIpc, dadosInvalidos, lerBooleano, lerObjeto, lerTexto } from './ipc-base';
 import type { ServicoPreferencias } from './preferencias-servico';
@@ -26,6 +27,13 @@ function lerParcial(entrada: unknown): Partial<Preferencias> {
   }
   if (dados.modoPrivacidade !== undefined) {
     parcial.modoPrivacidade = lerBooleano(dados.modoPrivacidade);
+  }
+  if (dados.minutosParaDormir !== undefined) {
+    if (!minutosParaDormirValido(dados.minutosParaDormir)) throw dadosInvalidos();
+    parcial.minutosParaDormir = dados.minutosParaDormir;
+  }
+  if (dados.nuncaDormir !== undefined) {
+    parcial.nuncaDormir = lerContas(dados.nuncaDormir);
   }
   if (dados.meuNome !== undefined) {
     parcial.meuNome = lerTexto(dados.meuNome);

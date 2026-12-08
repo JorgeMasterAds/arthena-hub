@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BadgeCheck, CircleDollarSign, ListTodo, NotebookPen, UserRound, X, type LucideIcon } from 'lucide-react';
 import { formatarDataHora } from '../../../core/formatacao';
 import type { ContaId, ContatoSemLead, DadosContatoLead, EventoLead, FichaLead, LeadCrm, TipoEventoLead } from '../../../core/tipos';
@@ -86,9 +86,14 @@ export function FormularioContato({ contaId, leadId, contato, onSalvo }: PropsFo
   const [rascunho, setRascunho] = useState<DadosContatoLead>(contato);
   const [salvando, setSalvando] = useState(false);
 
+  // A ficha volta do Nexus como um objeto novo sempre que é recarregada (por exemplo, ao mudar uma etiqueta). Só zera
+  // o rascunho quando o conteúdo muda (outro lead ou dados salvos), senão o que a pessoa digitou e não salvou some.
+  const assinatura = `${leadId}\u0002${CHAVES_CONTATO.map((campo) => contato[campo]).join('\u0001')}`;
+  const contatoRef = useRef(contato);
+  contatoRef.current = contato;
   useEffect(() => {
-    setRascunho(contato);
-  }, [contato]);
+    setRascunho(contatoRef.current);
+  }, [assinatura]);
 
   const alterou = CHAVES_CONTATO.some((campo) => rascunho[campo] !== contato[campo]);
   const existeErro = CHAVES_CONTATO.some((campo) => erroDoContato(campo, rascunho[campo]) !== null);

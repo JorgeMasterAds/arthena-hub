@@ -208,15 +208,33 @@ export function criarServicoExtracaoGrupo(deps: DependenciasExtracaoGrupo): Serv
 
   /**
    * Lê todos os participantes: primeiro o que está no topo da lista, depois desce a lista em partes até o fim.
-   * Quem aparece em mais de uma parte entra uma vez só (pelo telefone; sem telefone, pelo nome).
+   * Quem aparece em mais de uma parte entra uma vez só (pelo telefone; sem telefone, pelo nome). A página carrega a
+   * linha aos poucos: se a mesma pessoa veio antes só com o nome e depois com nome e telefone, fica a linha completa;
+   * se veio antes só com o telefone, o nome que aparecer depois completa a linha.
    */
   async function lerParticipantes(contaId: ContaId): Promise<ParticipanteExtraido[]> {
     const vistos = new Map<string, ParticipanteExtraido>();
+    const chaveDoNome = (nome: string): string => `nome:${nome.toLocaleLowerCase('pt-BR')}`;
     const juntar = (lidos: readonly ParticipanteLido[]): void => {
       for (const pessoa of lidos) {
-        const chave = pessoa.telefone !== '' ? `tel:${pessoa.telefone}` : `nome:${pessoa.nome.toLocaleLowerCase('pt-BR')}`;
-        if (!vistos.has(chave)) {
+        if (pessoa.telefone === '') {
+          const jaComTelefone = [...vistos.values()].some(
+            (visto) => visto.telefone !== '' && visto.nome !== '' && chaveDoNome(visto.nome) === chaveDoNome(pessoa.nome),
+          );
+          if (!jaComTelefone && !vistos.has(chaveDoNome(pessoa.nome))) {
+            vistos.set(chaveDoNome(pessoa.nome), { nome: pessoa.nome, telefone: '' });
+          }
+          continue;
+        }
+        const chave = `tel:${pessoa.telefone}`;
+        const visto = vistos.get(chave);
+        if (visto === undefined) {
           vistos.set(chave, { nome: pessoa.nome, telefone: pessoa.telefone });
+        } else if (visto.nome === '' && pessoa.nome !== '') {
+          visto.nome = pessoa.nome;
+        }
+        if (pessoa.nome !== '') {
+          vistos.delete(chaveDoNome(pessoa.nome));
         }
       }
     };

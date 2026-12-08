@@ -8,6 +8,7 @@ let listaContas: Conta[] = [];
 let idContaAtiva: ContaId | null = null;
 let estaRecolhido = false;
 const contatos = new Map<ContaId, string>();
+let dormindo: ContaId[] = [];
 let ouvinte: ((estado: EstadoPainel) => void) | null = null;
 
 function notificar(): void {
@@ -19,6 +20,7 @@ export function iniciarEstado(lista: Conta[], idAtiva: ContaId | null): void {
   listaContas = lista.map((conta) => ({ ...conta }));
   idContaAtiva = idAtiva !== null && listaContas.some((conta) => conta.id === idAtiva) ? idAtiva : null;
   contatos.clear();
+  dormindo = [];
 }
 
 /** Cópia do estado atual, pronta para enviar ao painel. */
@@ -28,7 +30,18 @@ export function estadoPainel(): EstadoPainel {
     contaAtivaId: idContaAtiva,
     recolhido: estaRecolhido,
     contatoPorConta: Object.fromEntries(contatos),
+    contasDormindo: [...dormindo],
   };
+}
+
+/** Guarda quais contas estão dormindo (modo dormir). Só notifica quando a lista muda. */
+export function definirContasDormindo(ids: ContaId[]): void {
+  const proxima = [...new Set(ids)].sort();
+  if (proxima.length === dormindo.length && proxima.every((id, i) => id === dormindo[i])) {
+    return;
+  }
+  dormindo = proxima;
+  notificar();
 }
 
 export function listarContas(): Conta[] {
@@ -81,6 +94,7 @@ export function definirContato(id: ContaId, contato: string | null): void {
 /** Remove o contato guardado de uma conta que foi removida. */
 export function removerEstadoDaConta(id: ContaId): void {
   contatos.delete(id);
+  dormindo = dormindo.filter((item) => item !== id);
   notificar();
 }
 

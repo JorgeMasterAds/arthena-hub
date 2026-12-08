@@ -91,6 +91,8 @@ export function FaixaContas() {
 
   const bolinhas = contas.map((conta) => {
     const ativa = conta.id === estado?.contaAtivaId;
+    // Modo dormir: a página da conta foi fechada para liberar memória. Volta ao clicar.
+    const dormindo = !ativa && (estado?.contasDormindo ?? []).includes(conta.id);
     const pendentes = naoLidas?.porConta[conta.id] ?? 0;
     const ehInstagram = conta.plataforma === 'instagram';
     const ehTelegram = plataformaDaConta(conta) === 'telegram';
@@ -105,14 +107,16 @@ export function FaixaContas() {
           type="button"
           data-testid="botao-conta-trilho"
           data-conta-id={conta.id}
-          aria-label={`${conta.nome} (${rotulo})`}
+          data-dormindo={dormindo ? 'sim' : undefined}
+          aria-label={dormindo ? `${conta.nome} (${rotulo}). Dormindo: clique para acordar` : `${conta.nome} (${rotulo})`}
           aria-pressed={ativa}
-          title={`${conta.nome} (${rotulo})`}
+          title={dormindo ? `${conta.nome} (${rotulo})\nDormindo: clique para acordar` : `${conta.nome} (${rotulo})`}
           onClick={() => void ativar(conta.id)}
           className={cn(
-            'inline-flex shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full text-[13px] font-semibold text-white outline-none transition-[filter] hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-faixa',
+            'inline-flex shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full text-[13px] font-semibold text-white outline-none transition-[filter,opacity] hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-faixa',
             // Modos estreitos: a faixa tem 48 px, então a bolinha vai a 34 px (no largo, continua a 36 px).
             compacto ? 'size-[34px]' : 'size-9',
+            dormindo && 'opacity-45 grayscale-[60%] hover:opacity-80',
             ativa && (ehInstagram
               ? 'ring-2 ring-pink-500 ring-offset-2 ring-offset-faixa'
               : ehTelegram

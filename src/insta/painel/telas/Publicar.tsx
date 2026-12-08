@@ -304,7 +304,12 @@ function PainelPublicar({ contaId }: { contaId: string }) {
       return;
     }
     setRegistroIdAtual(resultado.dados.id);
-    avisar('info', 'Abri o Instagram em Modo celular. A legenda já está copiada.');
+    avisar(
+      'info',
+      pedido.legenda.trim() !== ''
+        ? 'Abri o Instagram em Modo celular. A legenda já está copiada.'
+        : 'Abri o Instagram em Modo celular. Sem legenda: nada foi copiado.',
+    );
     void carregarTudo();
   }
 

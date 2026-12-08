@@ -16,6 +16,25 @@ export function formatarValorCrm(valor: number | null): string {
   return valor === null || !Number.isFinite(valor) ? 'Sem valor' : formatadorReal.format(valor);
 }
 
+/**
+ * Valor digitado no campo do negócio para número. Aceita o jeito brasileiro ("1.234,56", "1.997", "R$ 2.500")
+ * e o com ponto decimal ("1234.56"). Ponto seguido de grupos de 3 dígitos, sem vírgula, é milhar: "1.997" é mil
+ * novecentos e noventa e sete, não 1,997. Vazio vira null; texto inválido vira NaN.
+ */
+export function lerValorCrm(texto: string): number | null {
+  const limpo = texto.trim().replace(/[R$\s]/g, '');
+  if (limpo === '') return null;
+  if (limpo.includes(',')) return Number(limpo.replace(/\./g, '').replace(',', '.'));
+  if (/^\d{1,3}(\.\d{3})+$/.test(limpo)) return Number(limpo.replace(/\./g, ''));
+  return Number(limpo);
+}
+
+/** Número para o campo do negócio no padrão brasileiro: 1997 vira "1.997,00". Sem valor, campo vazio. */
+export function valorCrmParaCampo(valor: number | null): string {
+  if (valor === null || !Number.isFinite(valor)) return '';
+  return valor.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
 /** (11) 91234-5678 ou +55 (11) 1234-5678. Número fora desse padrão aparece como veio. */
 export function formatarTelefoneCrm(bruto: string | null): string {
   if (bruto === null || bruto.trim() === '') return 'Sem telefone';

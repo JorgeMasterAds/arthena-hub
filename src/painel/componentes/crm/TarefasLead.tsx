@@ -70,6 +70,8 @@ export function TarefasLead({ contaId, leadId }: PropsTarefasLead) {
       avisar('erro', r.erro);
       return;
     }
+    // A criação devolve a lista atualizada: se a lista tinha falhado ao abrir, o aviso de erro sai e ela aparece.
+    setErro(null);
     setTarefas(r.dados);
     setTitulo('');
     setPrazo('');

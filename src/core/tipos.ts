@@ -122,6 +122,8 @@ export interface EstadoPainel {
   recolhido: boolean;
   /** Contato com a conversa aberta em cada conta, ou null quando nenhuma está aberta. */
   contatoPorConta: Record<ContaId, string | null>;
+  /** Contas dormindo: a página foi fechada para liberar memória e volta ao clicar na conta. */
+  contasDormindo: ContaId[];
 }
 
 /** Modo do layout da janela principal: largo (lado a lado), vertical ou celular (painel em gaveta sobre a conta). */
@@ -784,6 +786,10 @@ export interface Preferencias {
   meuNome: string;
   /** true: a página do WhatsApp fica desfocada (conversas, mensagens e fotos) até o mouse passar por cima. */
   modoPrivacidade: boolean;
+  /** Minutos sem uso até a conta fora da tela dormir (liberar memória). 0 é "Desligado". */
+  minutosParaDormir: number;
+  /** Contas marcadas com "Nunca dormir". */
+  nuncaDormir: ContaId[];
 }
 
 /** Mensagens não lidas por conta e o total de todas as contas. */

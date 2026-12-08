@@ -30,6 +30,7 @@ import {
   DialogTitle,
 } from '../componentes/ui/dialog';
 import { avisar } from '../lib/avisos';
+import { resultadoSeguro } from '../ponte';
 
 interface Formulario {
   /** Id da resposta em edição, ou null quando é uma resposta nova. */
@@ -81,7 +82,7 @@ function CampoSeuNome({ nomeSalvo, aoSalvar }: { nomeSalvo: string; aoSalvar: (n
     if (!mudou || emSalvarRef.current) return;
     emSalvarRef.current = true;
     setSalvando(true);
-    const resultado = await window.arthenaZap.preferencias.salvar({ meuNome: rascunho.trim() });
+    const resultado = await resultadoSeguro(window.arthenaZap.preferencias.salvar({ meuNome: rascunho.trim() }));
     emSalvarRef.current = false;
     setSalvando(false);
     if (resultado.ok) {
@@ -152,6 +153,10 @@ export function TelaRespostas() {
   const [erroLista, setErroLista] = useState<string | null>(null);
   const [busca, setBusca] = useState('');
   const [formulario, setFormulario] = useState<Formulario | null>(null);
+  // Como o formulário estava ao abrir: diz se a pessoa digitou algo que ainda não salvou.
+  const [formularioInicial, setFormularioInicial] = useState<Formulario | null>(null);
+  // Formulário que espera a confirmação de descartar o que foi digitado no atual.
+  const [trocaPendente, setTrocaPendente] = useState<Formulario | null>(null);
   const [sessaoFormulario, setSessaoFormulario] = useState(0);
   const [tentouSalvar, setTentouSalvar] = useState(false);
   const [erroAtalhoServidor, setErroAtalhoServidor] = useState<string | null>(null);
@@ -169,7 +174,7 @@ export function TelaRespostas() {
     const versao = ++versaoRef.current;
     setCarregando(true);
     setErroLista(null);
-    const resultado = await window.arthenaZap.respostas.listar();
+    const resultado = await resultadoSeguro(window.arthenaZap.respostas.listar());
     if (versao !== versaoRef.current) return;
     setCarregando(false);
     if (resultado.ok) {
@@ -185,7 +190,7 @@ export function TelaRespostas() {
 
   useEffect(() => {
     let ativo = true;
-    void window.arthenaZap.preferencias.obter().then((resultado) => {
+    void resultadoSeguro(window.arthenaZap.preferencias.obter()).then((resultado) => {
       if (ativo && resultado.ok) setMeuNome(resultado.dados.meuNome);
     });
     return () => {
@@ -198,22 +203,41 @@ export function TelaRespostas() {
   const erroAtalho = formulario !== null && tentouSalvar ? validarAtalho(formulario.atalho) : null;
   const erroTexto = formulario !== null && tentouSalvar ? validarTexto(formulario.texto) : null;
 
-  function abrirNova(): void {
-    setFormulario({ id: null, titulo: '', atalho: '', texto: '' });
+  const formularioAlterado =
+    formulario !== null &&
+    formularioInicial !== null &&
+    (formulario.titulo !== formularioInicial.titulo ||
+      formulario.atalho !== formularioInicial.atalho ||
+      formulario.texto !== formularioInicial.texto);
+
+  function mostrarFormulario(novo: Formulario): void {
+    setFormulario(novo);
+    setFormularioInicial(novo);
     setSessaoFormulario((numero) => numero + 1);
     setTentouSalvar(false);
     setErroAtalhoServidor(null);
   }
 
+  /** Abre outro formulário. Se o atual tem texto não salvo, pede confirmação antes de descartar. */
+  function trocarFormulario(novo: Formulario): void {
+    if (formularioAlterado) {
+      setTrocaPendente(novo);
+      return;
+    }
+    mostrarFormulario(novo);
+  }
+
+  function abrirNova(): void {
+    trocarFormulario({ id: null, titulo: '', atalho: '', texto: '' });
+  }
+
   function abrirEdicao(resposta: RespostaPronta): void {
-    setFormulario({ id: resposta.id, titulo: resposta.titulo, atalho: resposta.atalho, texto: resposta.texto });
-    setSessaoFormulario((numero) => numero + 1);
-    setTentouSalvar(false);
-    setErroAtalhoServidor(null);
+    trocarFormulario({ id: resposta.id, titulo: resposta.titulo, atalho: resposta.atalho, texto: resposta.texto });
   }
 
   function fecharFormulario(): void {
     setFormulario(null);
+    setFormularioInicial(null);
     setTentouSalvar(false);
     setErroAtalhoServidor(null);
   }
@@ -246,7 +270,7 @@ export function TelaRespostas() {
       atalho: formulario.atalho.trim(),
       texto: formulario.texto.trim(),
     };
-    const resultado = await window.arthenaZap.respostas.salvar(dados);
+    const resultado = await resultadoSeguro(window.arthenaZap.respostas.salvar(dados));
     emSalvarRef.current = false;
     setSalvando(false);
     if (resultado.ok) {
@@ -263,7 +287,7 @@ export function TelaRespostas() {
     if (emInserirRef.current) return;
     emInserirRef.current = true;
     setInserindoId(resposta.id);
-    const resultado = await window.arthenaZap.respostas.inserir(resposta.id);
+    const resultado = await resultadoSeguro(window.arthenaZap.respostas.inserir(resposta.id));
     emInserirRef.current = false;
     setInserindoId(null);
     if (resultado.ok) {
@@ -282,7 +306,7 @@ export function TelaRespostas() {
     if (alvo === null || emExcluirRef.current) return;
     emExcluirRef.current = true;
     setExcluindo(true);
-    const resultado = await window.arthenaZap.respostas.excluir(alvo.id);
+    const resultado = await resultadoSeguro(window.arthenaZap.respostas.excluir(alvo.id));
     emExcluirRef.current = false;
     setExcluindo(false);
     if (resultado.ok) {
@@ -479,6 +503,19 @@ export function TelaRespostas() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ConfirmarAcao
+        aberto={trocaPendente !== null}
+        titulo="Descartar o que foi digitado?"
+        descricao="A resposta aberta tem alterações que ainda não foram salvas. Se continuar, elas se perdem."
+        textoConfirmar="Descartar e continuar"
+        perigoso
+        onConfirmar={() => {
+          if (trocaPendente !== null) mostrarFormulario(trocaPendente);
+          setTrocaPendente(null);
+        }}
+        onCancelar={() => setTrocaPendente(null)}
+      />
 
       <SecaoModelosNota />
     </section>

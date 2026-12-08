@@ -44,22 +44,22 @@ function codigoDoErro(erro: unknown): string | null {
 describe('preferências: padrões e gravação', () => {
   it('sem arquivo, usa o painel à esquerda do WhatsApp e nenhuma conta silenciada', () => {
     const servico = criarNaPasta(novaPasta());
-    assert.deepEqual(servico.obter(), { painelADireita: false, notificacoesDesligadas: [], meuNome: '', modoPrivacidade: false });
+    assert.deepEqual(servico.obter(), { painelADireita: false, notificacoesDesligadas: [], meuNome: '', modoPrivacidade: false, minutosParaDormir: 10, nuncaDormir: [] });
   });
 
   it('salvar grava no disco e uma nova instância lê o mesmo valor', () => {
     const pasta = novaPasta();
     const devolvido = criarNaPasta(pasta).salvar({ painelADireita: true });
-    assert.deepEqual(devolvido, { painelADireita: true, notificacoesDesligadas: [], meuNome: '', modoPrivacidade: false });
+    assert.deepEqual(devolvido, { painelADireita: true, notificacoesDesligadas: [], meuNome: '', modoPrivacidade: false, minutosParaDormir: 10, nuncaDormir: [] });
     assert.ok(existsSync(arquivoDe(pasta)), 'o arquivo foi criado na pasta de dados');
-    assert.deepEqual(criarNaPasta(pasta).obter(), { painelADireita: true, notificacoesDesligadas: [], meuNome: '', modoPrivacidade: false });
+    assert.deepEqual(criarNaPasta(pasta).obter(), { painelADireita: true, notificacoesDesligadas: [], meuNome: '', modoPrivacidade: false, minutosParaDormir: 10, nuncaDormir: [] });
   });
 
   it('salvar faz mesclagem: campo ausente mantém o valor anterior', () => {
     const servico = criarNaPasta(novaPasta());
     servico.salvar({ notificacoesDesligadas: [CONTA] });
     servico.salvar({ painelADireita: true });
-    assert.deepEqual(servico.obter(), { painelADireita: true, notificacoesDesligadas: [CONTA], meuNome: '', modoPrivacidade: false });
+    assert.deepEqual(servico.obter(), { painelADireita: true, notificacoesDesligadas: [CONTA], meuNome: '', modoPrivacidade: false, minutosParaDormir: 10, nuncaDormir: [] });
   });
 
   it('obter devolve uma cópia: mexer no retorno não altera o serviço', () => {
@@ -87,7 +87,7 @@ describe('preferências: validação do que chega para salvar', () => {
       (erro: unknown) => codigoDoErro(erro) === 'DADOS_INVALIDOS',
     );
     assert.equal(readFileSync(arquivoDe(pasta), 'utf8'), antes, 'o arquivo não foi tocado');
-    assert.deepEqual(servico.obter(), { painelADireita: false, notificacoesDesligadas: [CONTA], meuNome: '', modoPrivacidade: false });
+    assert.deepEqual(servico.obter(), { painelADireita: false, notificacoesDesligadas: [CONTA], meuNome: '', modoPrivacidade: false, minutosParaDormir: 10, nuncaDormir: [] });
   });
 
   it('seu nome: guarda sem espaços nas pontas e recusa mais de 60 caracteres', () => {
@@ -127,7 +127,7 @@ describe('preferências: leitura de arquivo estragado', () => {
     mkdirSync(join(pasta, 'dados'), { recursive: true });
     writeFileSync(arquivoDe(pasta), '{ isto não é json', 'utf8');
     const servico = criarNaPasta(pasta);
-    assert.deepEqual(servico.obter(), { painelADireita: false, notificacoesDesligadas: [], meuNome: '', modoPrivacidade: false });
+    assert.deepEqual(servico.obter(), { painelADireita: false, notificacoesDesligadas: [], meuNome: '', modoPrivacidade: false, minutosParaDormir: 10, nuncaDormir: [] });
     const copias = readdirSync(join(pasta, 'dados')).filter((nome) => nome.startsWith('preferencias.json.corrompido-'));
     assert.equal(copias.length, 1, 'o arquivo original ficou guardado');
   });
@@ -140,14 +140,14 @@ describe('preferências: leitura de arquivo estragado', () => {
       JSON.stringify({ painelADireita: true, notificacoesDesligadas: [CONTA, '../x', 5, CONTA] }),
       'utf8',
     );
-    assert.deepEqual(criarNaPasta(pasta).obter(), { painelADireita: true, notificacoesDesligadas: [CONTA], meuNome: '', modoPrivacidade: false });
+    assert.deepEqual(criarNaPasta(pasta).obter(), { painelADireita: true, notificacoesDesligadas: [CONTA], meuNome: '', modoPrivacidade: false, minutosParaDormir: 10, nuncaDormir: [] });
   });
 
   it('campo com tipo errado no arquivo volta ao padrão só nesse campo', () => {
     const pasta = novaPasta();
     mkdirSync(join(pasta, 'dados'), { recursive: true });
     writeFileSync(arquivoDe(pasta), JSON.stringify({ painelADireita: 'sim', notificacoesDesligadas: [OUTRA_CONTA] }), 'utf8');
-    assert.deepEqual(criarNaPasta(pasta).obter(), { painelADireita: false, notificacoesDesligadas: [OUTRA_CONTA], meuNome: '', modoPrivacidade: false });
+    assert.deepEqual(criarNaPasta(pasta).obter(), { painelADireita: false, notificacoesDesligadas: [OUTRA_CONTA], meuNome: '', modoPrivacidade: false, minutosParaDormir: 10, nuncaDormir: [] });
   });
 });
 

@@ -33,6 +33,13 @@ describe('Filtro do Kanban', () => {
     assert.deepEqual(filtrarLeadsDoKanban(LEADS, 'xyz').map((l) => l.id), []);
   });
 
+  it('número completo acha o lead salvo com ou sem o 9 depois do DDD', () => {
+    const salvos = [lead('A', 'Sem nove', '551187650001'), lead('B', 'Com nove', '5521912340002')];
+    assert.deepEqual(filtrarLeadsDoKanban(salvos, '(11) 98765-0001').map((l) => l.id), ['A']);
+    assert.deepEqual(filtrarLeadsDoKanban(salvos, '+55 21 1234-0002').map((l) => l.id), ['B']);
+    assert.deepEqual(filtrarLeadsDoKanban(salvos, '11 9999-0001').map((l) => l.id), []);
+  });
+
   it('poucos dígitos não casam com qualquer telefone (evita "1" achar todos)', () => {
     assert.deepEqual(filtrarLeadsDoKanban(LEADS, '1').map((l) => l.id), []);
   });

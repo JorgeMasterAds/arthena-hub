@@ -72,8 +72,15 @@ const OPCOES_PLAYER: OpcoesPlayer = {
   },
 };
 
+/** O Instagram aumenta os ícones quando o mouse passa por cima (o "pulinho"). Este CSS deixa todos parados. */
+const CSS_ICONES_PARADOS = ['a[role="link"]', '[role="button"]']
+  .flatMap((base) => [`${base}:hover svg`, `${base}:active svg`, `${base}:hover div:has(> svg)`, `${base}:active div:has(> svg)`, `${base}:hover div:has(> div > svg)`, `${base}:active div:has(> div > svg)`])
+  .join(',')
+  .concat('{transform:none!important;scale:none!important;transition:none!important}');
+
 async function iniciar(): Promise<void> {
   try {
+    ipcRenderer.invoke(CANAIS_PAGINA.inserirCss, CSS_ICONES_PARADOS).catch(() => undefined);
     iniciarVelocidadeAudio();
     iniciarAjusteNotificacoes();
     iniciarGestosDoMouse();

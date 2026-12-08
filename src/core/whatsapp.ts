@@ -25,13 +25,16 @@ export function interpretarCabecalhoMensagem(meta: string): { autor: string; hor
   return { autor, hora, data };
 }
 
+/** Subtítulos do cabeçalho do WhatsApp que não são nome de contato. */
+const SUBTITULOS_QUE_NAO_SAO_NOME = new Set(['conta comercial', 'conta comercial oficial', 'business account']);
+
 /** Nome do contato sem espaços repetidos nem marcas invisíveis. Vazio ou nulo vira null. */
 export function normalizarTituloContato(texto: string | null | undefined): string | null {
   if (texto === null || texto === undefined) {
     return null;
   }
   const limpo = texto.replace(EXPRESSAO_MARCAS_DIRECAO, '').replace(/\s+/g, ' ').trim();
-  return limpo === '' ? null : limpo;
+  return limpo === '' || SUBTITULOS_QUE_NAO_SAO_NOME.has(limpo.toLowerCase()) ? null : limpo;
 }
 
 /** Últimas mensagens da conversa, na mesma ordem. Sem limite informado, usa 30. O limite fica entre 1 e 500 (a exportação pede 500; as outras leituras, 30). */

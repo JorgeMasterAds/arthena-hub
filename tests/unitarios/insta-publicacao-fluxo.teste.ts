@@ -154,5 +154,9 @@ describe('Publicar: fluxo na aba do Instagram', () => {
     await fluxo.preparar({ ...PEDIDO, legenda: '   ' });
     await esperarEtapa(progressos, 'sem-campo');
     assert.deepEqual(copias, ['C:/midia/a.jpg']);
+    const abertura = progressos.find((evento) => evento.etapa === 'procurando');
+    assert.ok(abertura !== undefined);
+    assert.doesNotMatch(abertura.mensagem, /legenda já está copiada/);
+    assert.match(abertura.mensagem, /Sem legenda/);
   });
 });

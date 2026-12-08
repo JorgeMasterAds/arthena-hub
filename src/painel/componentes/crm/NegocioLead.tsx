@@ -11,23 +11,11 @@ import { Button } from '../ui/button';
 import { Label } from '../ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { SkeletonLinhas } from './EstadosCrm';
-import { formatarDataCrm, formatarValorCrm } from './formatar-crm';
+import { formatarDataCrm, formatarValorCrm, lerValorCrm as lerValor, valorCrmParaCampo as valorParaCampo } from './formatar-crm';
 
 interface PropsNegocioLead {
   contaId: string;
   lead: LeadCrm;
-}
-
-/** "1.234,56" ou "1234.56" para número. Vazio vira null; texto inválido vira NaN. */
-function lerValor(texto: string): number | null {
-  const limpo = texto.trim().replace(/[R$\s]/g, '');
-  if (limpo === '') return null;
-  const normal = limpo.includes(',') ? limpo.replace(/\./g, '').replace(',', '.') : limpo;
-  return Number(normal);
-}
-
-function valorParaCampo(valor: number | null): string {
-  return valor === null ? '' : String(valor).replace('.', ',');
 }
 
 /**

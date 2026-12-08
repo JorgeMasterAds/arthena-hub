@@ -78,7 +78,7 @@ const INTERVALO_REVERIFICACAO_FOTO_MS = 600000;
 /** Cabeçalho do painel lateral, só para o diagnóstico. Os seletores da foto ficam em seletores.ts. */
 const CABECALHO_LATERAL = '#side header';
 const MOTIVO_SEM_FOTO =
-  'A foto do próprio número não foi encontrada: nem o botão Perfil do menu lateral nem a linha "(você)" da lista têm imagem na tela. Pode ser que o número não tenha foto, ou que o WhatsApp tenha mudado a estrutura da página. A busca continua.';
+  'A foto do próprio número não foi encontrada: nem o botão Perfil da barra de ícones nem a linha "(você)" da lista têm imagem na tela. Pode ser que o número não tenha foto, ou que o WhatsApp tenha mudado a estrutura da página. A busca continua.';
 
 let ligada = false;
 let novaTentativaAgendada = false;
@@ -209,6 +209,22 @@ function coletarCandidatosDaPagina(): CandidatoNaPagina[] {
   // Estratégia 'botao-perfil': a foto do botão Perfil do menu lateral.
   for (const elemento of imagensDosSeletores(SELETORES.fotoDoBotaoPerfil)) {
     adicionar(elemento, 'botao-perfil');
+  }
+  // Também 'botao-perfil': no layout de 12/2026 o botão Perfil não tem mais o data-testid e fica no pé da barra de
+  // ícones, à esquerda da lista de conversas. Vale imagem dentro de botão que termina antes da borda esquerda da lista;
+  // a regra ainda exige foto do WhatsApp (ícones vêm de static.whatsapp.net e ficam fora) e escolhe a mais de baixo.
+  if (lista !== null) {
+    const bordaEsquerdaDaLista = lista.getBoundingClientRect().left;
+    const jaAdicionadas = new Set(candidatos.map((candidato) => candidato.elemento));
+    for (const elemento of Array.from(document.querySelectorAll('button img'))) {
+      if (!(elemento instanceof HTMLImageElement) || jaAdicionadas.has(elemento)) {
+        continue;
+      }
+      const caixa = elemento.getBoundingClientRect();
+      if (bordaEsquerdaDaLista > 0 && caixa.width > 0 && caixa.right <= bordaEsquerdaDaLista + 2) {
+        adicionar(elemento, 'botao-perfil');
+      }
+    }
   }
   // Estratégia 'linha-voce': as imagens da linha da conversa consigo mesmo, com a posição de cada uma dentro da linha.
   for (const { elemento, deslocamento } of linhaDoProprioNumero().imagens) {

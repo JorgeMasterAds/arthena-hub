@@ -15,6 +15,7 @@ import { MarcaArthena } from '../componentes/Marca';
 import { avisar } from '../lib/avisos';
 import { useTema, type TemaPreferido } from '../lib/tema';
 import { resultadoSeguro } from '../ponte';
+import { OPCOES_MINUTOS_PARA_DORMIR, rotuloMinutosParaDormir } from '../../core/modo-dormir';
 import { type IdFormulario, TelaIntegracoes } from './Integracoes';
 import {
   modoPausaEstaAtivo,
@@ -40,6 +41,7 @@ const VELOCIDADES_PADRAO = [1, 1.5, 2];
  * Configurações unificadas do Arthena Hub:
  * - Integrações (CRM Nexus e Google Agenda)
  * - Pasta dos áudios do WhatsApp
+ * - Modo dormir (contas paradas liberam memória)
  * - Configurações do Instagram (Modo Pausa, Player de vídeo, Pasta de Downloads, Diagnóstico)
  * - Aparência (Tema Escuro / Claro)
  * - Sobre o Arthena Hub
@@ -56,6 +58,10 @@ export function TelaConfiguracoes({ onVoltar, formularioInicial, onFormularioIni
   // WhatsApp: modo privacidade. É a mesma preferência que o atalho Ctrl+Shift+X troca na página do WhatsApp.
   const [modoPrivacidade, setModoPrivacidade] = useState<boolean | null>(null);
   const [gravandoPrivacidade, setGravandoPrivacidade] = useState(false);
+
+  // Modo dormir: minutos sem uso até a conta fora da tela fechar a página. 0 é Desligado.
+  const [minutosParaDormir, setMinutosParaDormir] = useState<number | null>(null);
+  const [gravandoDormir, setGravandoDormir] = useState(false);
 
   // Instagram: preferências
   const [prefsInsta, setPrefsInsta] = useState<PreferenciasInsta | null>(null);
@@ -77,7 +83,10 @@ export function TelaConfiguracoes({ onVoltar, formularioInicial, onFormularioIni
 
   const carregarModoPrivacidade = useCallback(async () => {
     const r = await resultadoSeguro(window.arthenaZap.preferencias.obter());
-    if (r.ok) setModoPrivacidade(r.dados.modoPrivacidade);
+    if (r.ok) {
+      setModoPrivacidade(r.dados.modoPrivacidade);
+      setMinutosParaDormir(r.dados.minutosParaDormir);
+    }
   }, []);
 
   const carregarPrefsInsta = useCallback(async () => {
@@ -100,7 +109,10 @@ export function TelaConfiguracoes({ onVoltar, formularioInicial, onFormularioIni
 
   useEffect(() => {
     // O atalho da página do WhatsApp também troca a preferência: o interruptor acompanha a mudança.
-    const cancelar = window.arthenaZap.eventos.aoMudarPreferencias((novas) => setModoPrivacidade(novas.modoPrivacidade));
+    const cancelar = window.arthenaZap.eventos.aoMudarPreferencias((novas) => {
+      setModoPrivacidade(novas.modoPrivacidade);
+      setMinutosParaDormir(novas.minutosParaDormir);
+    });
     return cancelar;
   }, []);
 
@@ -112,6 +124,22 @@ export function TelaConfiguracoes({ onVoltar, formularioInicial, onFormularioIni
     if (r.ok) {
       setModoPrivacidade(r.dados.modoPrivacidade);
       avisar('sucesso', ativo ? 'Modo privacidade ativado.' : 'Modo privacidade desativado.');
+    } else {
+      avisar('erro', r.erro);
+    }
+  }
+
+  async function salvarMinutosParaDormir(minutos: number) {
+    if (gravandoDormir) return;
+    setGravandoDormir(true);
+    const r = await resultadoSeguro(window.arthenaZap.preferencias.salvar({ minutosParaDormir: minutos }));
+    setGravandoDormir(false);
+    if (r.ok) {
+      setMinutosParaDormir(r.dados.minutosParaDormir);
+      avisar(
+        'sucesso',
+        minutos <= 0 ? 'Modo dormir desligado.' : `Contas paradas por ${rotuloMinutosParaDormir(minutos)} vão dormir.`,
+      );
     } else {
       avisar('erro', r.erro);
     }
@@ -235,6 +263,43 @@ export function TelaConfiguracoes({ onVoltar, formularioInicial, onFormularioIni
             onCheckedChange={(ativo) => void salvarModoPrivacidade(ativo)}
           />
         </LinhaAjuste>
+      </CartaoLuz>
+
+      {/* Modo dormir: conta fora da tela, parada pelo tempo escolhido, fecha a página para liberar memória */}
+      <CartaoLuz className="flex flex-col gap-3 p-4" aria-labelledby="titulo-modo-dormir">
+        <TituloSecao id="titulo-modo-dormir">Modo dormir (economia de memória)</TituloSecao>
+        <LinhaAjuste
+          rotuloId="rotulo-modo-dormir"
+          titulo="Dormir depois de"
+          ajuda="A conta que não está na tela e ficou parada por esse tempo fecha a página e libera memória. Ao clicar nela, volta já conectada."
+        >
+          {minutosParaDormir === null ? (
+            <Skeleton className="h-8 w-28" />
+          ) : (
+            <Select
+              value={String(minutosParaDormir)}
+              onValueChange={(valor) => void salvarMinutosParaDormir(Number(valor))}
+              disabled={gravandoDormir}
+            >
+              <SelectTrigger aria-labelledby="rotulo-modo-dormir" data-testid="pref-modo-dormir" className="w-28">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {OPCOES_MINUTOS_PARA_DORMIR.map((minutos) => (
+                  <SelectItem key={minutos} value={String(minutos)}>
+                    {rotuloMinutosParaDormir(minutos)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        </LinhaAjuste>
+        <p className="rounded-[var(--radius)] bg-amber-500/10 px-3 py-2 text-[12px] leading-relaxed text-amber-700 dark:text-amber-300" data-testid="aviso-modo-dormir">
+          Conta dormindo não recebe aviso de mensagem nova. Use &apos;Nunca dormir&apos; nas contas que precisam avisar.
+        </p>
+        <p className="text-[12px] leading-relaxed text-muted-foreground">
+          Para marcar &apos;Nunca dormir&apos;, clique com o botão direito na conta, na faixa da esquerda.
+        </p>
       </CartaoLuz>
 
       {/* Instagram: Modo Pausa, Player, Downloads e Diagnóstico */}

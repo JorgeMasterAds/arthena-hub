@@ -12,6 +12,7 @@ import {
   contarHashtags,
   escolherEntradaDeArquivo,
   extensoesDoSeletor,
+  duracaoParaAviso,
   formatarDuracao,
   formatarNumero,
   formatarTamanho,
@@ -85,6 +86,16 @@ describe('Publicar: avisos de Reel', () => {
     const resultado = analisarPublicacao('reel', [video({ duracaoSegundos: 100 })], '');
     assert.equal(resultado.podeContinuar, true);
     assert.match(mensagens(resultado.avisos), /90 segundos/);
+  });
+
+  it('aviso de duração não contradiz o limite: 90,4 s e 2,6 s aparecem com o décimo', () => {
+    const longo = analisarPublicacao('reel', [video({ duracaoSegundos: 90.4 })], '');
+    assert.match(mensagens(longo.avisos), /1 min 30,4 s/);
+    const curto = analisarPublicacao('reel', [video({ duracaoSegundos: 2.96 })], '');
+    assert.match(mensagens(curto.avisos), /2,9 s/);
+    assert.equal(duracaoParaAviso(90.01, 'acima'), '1 min 30,1 s');
+    assert.equal(duracaoParaAviso(100, 'acima'), '1 min 40 s');
+    assert.equal(duracaoParaAviso(2, 'abaixo'), '2 s');
   });
 
   it('avisa quando é curto demais (menos de 3 segundos)', () => {

@@ -51,7 +51,7 @@ import { baixarFotoPerfil } from './foto-perfil-baixar';
 import { criarServicoCrm } from './crm-servico';
 import { detectarNexusClaudeCode } from './detectar-claude-code';
 import { criarServicoVinculos } from './vinculos-servico';
-import { aoMudarEstado, contaAtivaId, definirRecolhido, estadoPainel, iniciarEstado, listarContas, nomeDaConta, substituirContas } from './estado';
+import { aoMudarEstado, contaAtivaId, definirContasDormindo, definirRecolhido, estadoPainel, iniciarEstado, listarContas, nomeDaConta, substituirContas } from './estado';
 import { registrarIpc } from './ipc';
 import { criarCanal, dadosInvalidos, garantirConta, lerObjeto, lerTexto } from './ipc-base';
 import { registrarIpcCrm } from './ipc-crm';
@@ -61,6 +61,7 @@ import { registrarIpcModelosNota } from './ipc-modelos-nota';
 import { criarServicoIntegracoes } from './integracoes-servico';
 import { abrirJanelaSobre, ehJanelaSobre } from './janela-sobre';
 import { criarJanelas, type Janelas } from './janelas';
+import { iniciarModoDormir } from './modo-dormir';
 import { instalarMenuDeContexto, itensDeRespostas, type DepsTextosProntos } from './menu-contexto';
 import { lerConversaParaExportar } from './menu-exportar-conversa';
 import { AVISO_COPIADO, lerPontoDaImagem } from './menu-imagem';
@@ -393,6 +394,8 @@ async function iniciar(): Promise<void> {
       urlPainel,
       caminhoPainelHtml,
       preferencias: servicoPreferencias,
+      // Modo dormir: a faixa de contas mostra as contas dormindo apagadinhas.
+      aoMudarDormindo: (ids) => definirContasDormindo(ids),
       aoCriarVistaDeConta: (vista, conta, principal) => {
         if (conta.plataforma === 'instagram') {
           // Só a aba principal conta as não lidas e lê o perfil. O título de uma aba extra (um post, outro perfil)
@@ -462,6 +465,10 @@ async function iniciar(): Promise<void> {
       }
     });
     janelasAtivas = janelas;
+
+    // Modo dormir: a conta fora da tela, parada pelo tempo escolhido em Configurações, fecha a página para liberar memória.
+    const pararModoDormir = iniciarModoDormir({ contas: janelas, preferencias: () => servicoPreferencias.obter() });
+    app.on('before-quit', pararModoDormir);
 
     definirAcessoAsContas({
       vistaDaConta: (id) => janelas.vistaDaConta(id),
@@ -535,6 +542,13 @@ async function iniciar(): Promise<void> {
     }
     /** Traz a conta do contato para frente e pede à página a linha dele, como um clique na lista. Nunca envia mensagem. */
     function abrirConversaDoAviso(contaId: ContaId, nome: string, telefone: string | null): void {
+      if (janelas.contaDormindo(contaId)) {
+        // Conta dormindo: acorda e vem para a frente. A página ainda está carregando, então a conversa não é aberta.
+        definirContaAtiva(contaId);
+        janelas.ativarConta(contaId);
+        janelas.focar();
+        return;
+      }
       const vista = janelas.vistaDaConta(contaId);
       if (vista === null || vista.webContents.isDestroyed()) {
         return;

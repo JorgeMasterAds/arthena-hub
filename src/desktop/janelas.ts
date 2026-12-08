@@ -47,7 +47,7 @@ export type { LayoutJanela, ParametrosLayout, RetanguloVista } from './layout-ja
 /** Tamanho do menu de botão direito de uma conta. É uma janela própria, porque a faixa de contas tem só 64 px de largura. */
 export const LARGURA_MENU_CONTA = 288;
 /** Cabe a lista com até sete opções (inclui Trocar foto e Usar a foto do WhatsApp). */
-export const ALTURA_MENU_CONTA = 400;
+export const ALTURA_MENU_CONTA = 444;
 
 /** Cor de fundo das telas do painel: o escuro neutro (igual à faixa de contas), para não aparecer tela branca enquanto a página carrega. */
 const COR_FUNDO = '#0e0e0e';
@@ -213,6 +213,22 @@ export interface Janelas {
   fecharAbasExtrasDaConta(id: ContaId): void;
   voltarAba(): void;
   avancarAba(): void;
+  // Modo dormir: a conta fora da tela fecha a página para liberar memória e reabre ao ser escolhida.
+  /** Conta que está na tela agora, ou null. */
+  contaAtivaId(): ContaId | null;
+  /** Contas com a página aberta (acordadas). */
+  contasAcordadas(): ContaId[];
+  /** Contas dormindo (página fechada, sessão guardada). */
+  contasDormindo(): ContaId[];
+  contaDormindo(id: ContaId): boolean;
+  /** Último momento em que a conta esteve na tela. Nulo se a conta não existe. */
+  ultimaAtividadeDaConta(id: ContaId): number | null;
+  /** true se alguma página da conta está tocando som agora (mensagem de voz, vídeo). */
+  contaTocandoSom(id: ContaId): boolean;
+  /** Fecha as páginas da conta e guarda o endereço. Recusa (false) a conta na tela. */
+  dormirConta(id: ContaId): boolean;
+  /** Reabre a página de uma conta dormindo, com a mesma sessão e o mesmo endereço. Não muda a conta na tela. */
+  acordarConta(id: ContaId): void;
 }
 
 /** Identificador de navegador que a página do WhatsApp aceita: versão do motor do Electron no formato padrão. */
@@ -308,6 +324,8 @@ export function criarJanelas(opcoes: {
   caminhoPainelHtml: string;
   preferencias: ServicoPreferencias;
   aoCriarVistaDeConta?: (vista: WebContentsView, conta: Conta, principal?: boolean) => void;
+  /** Avisa a lista de contas dormindo sempre que uma conta dorme ou acorda. */
+  aoMudarDormindo?: (ids: ContaId[]) => void;
 }): Janelas {
   const urlBase = new URL(opcoes.urlWhatsApp);
   const urlTelegramBase = new URL(opcoes.urlTelegram);
@@ -362,6 +380,10 @@ export function criarJanelas(opcoes: {
   let vistaMostrada: WebContentsView | null = null;
   let contadorAbas = 0;
   let ultimoLinkSobCursor: string | null = null;
+  /** Contas dormindo e o endereço da página principal na hora de dormir (null: usa o endereço inicial). */
+  const dormindo = new Map<ContaId, string | null>();
+  /** Último momento em que cada conta esteve na tela. Base do modo dormir. */
+  const ultimaAtividade = new Map<ContaId, number>();
 
   // Telas que podem chamar a API do painel: a vista do painel, a faixa, a barra de abas e menus abertos.
   const telasDoPainel = new Set<number>([
@@ -675,6 +697,10 @@ export function criarJanelas(opcoes: {
   }
 
   function mostrarAba(id: ContaId | null, abaId: string | null): void {
+    // A conta que sai da tela e a que entra contam como usadas agora: o tempo até dormir começa ao sair.
+    const agora = Date.now();
+    if (idAtiva !== null && contasMap.has(idAtiva)) ultimaAtividade.set(idAtiva, agora);
+    if (id !== null) ultimaAtividade.set(id, agora);
     idAtiva = id;
     const nova = id === null || abaId === null ? null : vistaDaAba(id, abaId);
     if (id !== null && abaId !== null) abaAtivaDaConta.set(id, abaId);
@@ -898,6 +924,7 @@ export function criarJanelas(opcoes: {
     if (principal) {
       vistas.set(conta.id, vista);
       contasMap.set(conta.id, conta);
+      ultimaAtividade.set(conta.id, Date.now());
     }
 
     const sessaoDaConta = session.fromPartition(particao);
@@ -1040,11 +1067,69 @@ export function criarJanelas(opcoes: {
     criarVistaDaContaInterno(conta, true);
   }
 
+  /** Avisa quem acompanha (a faixa de contas, pelo estado do painel) a lista de contas dormindo. */
+  function avisarDormindo(): void {
+    opcoes.aoMudarDormindo?.([...dormindo.keys()]);
+  }
+
+  /** Endereço da página principal para reabrir depois: só se for da própria plataforma da conta. */
+  function enderecoParaAcordar(conta: Conta, vista: WebContentsView): string | null {
+    if (vista.webContents.isDestroyed()) return null;
+    const url = vista.webContents.getURL();
+    if (url === '') return null;
+    const plataforma = plataformaDaConta(conta);
+    if (plataforma === 'instagram') return navegacaoPermitidaInsta(url) ? url : null;
+    if (plataforma === 'telegram') return ehEnderecoDoTelegram(url) ? url : null;
+    // WhatsApp: a página é sempre a mesma; reabre no endereço inicial.
+    return null;
+  }
+
+  /**
+   * Modo dormir: fecha a página principal e as abas extras da conta para liberar a memória. A sessão (partição) fica
+   * no disco, então a conta volta conectada. A conta na tela nunca dorme.
+   */
+  function dormirConta(id: ContaId): boolean {
+    const vista = vistas.get(id);
+    const conta = contasMap.get(id);
+    if (vista === undefined || conta === undefined || id === idAtiva || dormindo.has(id)) return false;
+    const endereco = enderecoParaAcordar(conta, vista);
+    for (const aba of extrasDaConta.get(id) ?? []) fecharVistaDeAba(aba.vista);
+    extrasDaConta.delete(id);
+    abaAtivaDaConta.delete(id);
+    vistas.delete(id);
+    fecharVistaDeAba(vista);
+    dormindo.set(id, endereco);
+    avisarDormindo();
+    atualizarBarraDeAbas();
+    return true;
+  }
+
+  /** Reabre a conta dormindo pelo mesmo caminho da criação (preloads, foto, contador e menus voltam juntos). */
+  function acordarConta(id: ContaId): void {
+    if (!dormindo.has(id)) return;
+    const conta = contasMap.get(id);
+    const endereco = dormindo.get(id) ?? undefined;
+    dormindo.delete(id);
+    if (conta !== undefined) criarVistaDaContaInterno(conta, true, endereco);
+    ultimaAtividade.set(id, Date.now());
+    avisarDormindo();
+  }
+
   async function removerVistaDaConta(id: ContaId): Promise<void> {
+    if (dormindo.has(id)) {
+      // Conta dormindo não tem página aberta: só sai das listas.
+      dormindo.delete(id);
+      contasMap.delete(id);
+      abaAtivaDaConta.delete(id);
+      ultimaAtividade.delete(id);
+      avisarDormindo();
+      return;
+    }
     const vista = vistas.get(id);
     if (vista === undefined) {
       return;
     }
+    ultimaAtividade.delete(id);
     if (idAtiva === id) {
       if (vistaMostrada !== null) {
         janela.contentView.removeChildView(vistaMostrada);
@@ -1064,6 +1149,8 @@ export function criarJanelas(opcoes: {
   }
 
   function ativarConta(id: ContaId | null): void {
+    // Conta dormindo acorda ao ser escolhida: a página reabre já conectada.
+    if (id !== null) acordarConta(id);
     if (id !== null && !vistas.has(id)) {
       throw new ErroApp('Conta não encontrada.', 'CONTA_NAO_ENCONTRADA');
     }
@@ -1104,7 +1191,8 @@ export function criarJanelas(opcoes: {
     } catch {
       return;
     }
-    if (typeof idSobCursor !== 'string' || !idContaValido(idSobCursor) || !vistas.has(idSobCursor)) {
+    // A conta dormindo também tem menu (para marcar "Nunca dormir", por exemplo).
+    if (typeof idSobCursor !== 'string' || !idContaValido(idSobCursor) || !contasMap.has(idSobCursor)) {
       return;
     }
     abrirMenuDaConta(idSobCursor, pontoX, pontoY);
@@ -1185,6 +1273,11 @@ export function criarJanelas(opcoes: {
   }
 
   function recarregarConta(id: ContaId): void {
+    // Reconectar uma conta dormindo é acordá-la: a página nova já nasce carregada.
+    if (dormindo.has(id)) {
+      acordarConta(id);
+      return;
+    }
     const vista = vistaDaConta(id);
     if (vista !== null && !vista.webContents.isDestroyed()) {
       vista.webContents.reloadIgnoringCache();
@@ -1298,5 +1391,14 @@ export function criarJanelas(opcoes: {
     fecharAbasExtrasDaConta,
     voltarAba,
     avancarAba,
+    contaAtivaId: () => idAtiva,
+    contasAcordadas: () => [...vistas.keys()],
+    contasDormindo: () => [...dormindo.keys()],
+    contaDormindo: (id: ContaId) => dormindo.has(id),
+    ultimaAtividadeDaConta: (id: ContaId) => ultimaAtividade.get(id) ?? null,
+    contaTocandoSom: (id: ContaId) =>
+      abasDaConta(id).some((aba) => !aba.vista.webContents.isDestroyed() && aba.vista.webContents.isCurrentlyAudible()),
+    dormirConta,
+    acordarConta,
   };
 }

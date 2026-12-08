@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from '
 import { basename, dirname, join } from 'node:path';
 import { idContaValido } from '../core/contas';
 import { ErroApp } from '../core/erros';
+import { MINUTOS_PARA_DORMIR_PADRAO, minutosParaDormirValido } from '../core/modo-dormir';
 import { LIMITE_MEU_NOME } from '../core/respostas';
 import type { ContaId, Preferencias } from '../core/tipos';
 import type { Caminhos } from './caminhos';
@@ -18,7 +19,7 @@ export interface DependenciasPreferencias {
 }
 
 /**
- * Preferências do app (painelADireita, notificacoesDesligadas, meuNome e modoPrivacidade).
+ * Preferências do app (painelADireita, notificacoesDesligadas, meuNome, modoPrivacidade e modo dormir).
  * Obter e salvar são síncronos: o layout e as notificações leem o valor na hora.
  */
 export interface ServicoPreferencias {
@@ -30,7 +31,14 @@ export interface ServicoPreferencias {
 }
 
 function preferenciasPadrao(): Preferencias {
-  return { painelADireita: false, notificacoesDesligadas: [], meuNome: '', modoPrivacidade: false };
+  return {
+    painelADireita: false,
+    notificacoesDesligadas: [],
+    meuNome: '',
+    modoPrivacidade: false,
+    minutosParaDormir: MINUTOS_PARA_DORMIR_PADRAO,
+    nuncaDormir: [],
+  };
 }
 
 function copiar(preferencias: Preferencias): Preferencias {
@@ -39,6 +47,8 @@ function copiar(preferencias: Preferencias): Preferencias {
     notificacoesDesligadas: [...preferencias.notificacoesDesligadas],
     meuNome: preferencias.meuNome,
     modoPrivacidade: preferencias.modoPrivacidade,
+    minutosParaDormir: preferencias.minutosParaDormir,
+    nuncaDormir: [...preferencias.nuncaDormir],
   };
 }
 
@@ -71,6 +81,19 @@ function validarParcial(entrada: unknown): Partial<Preferencias> {
       throw dadosInvalidos();
     }
     parcial.modoPrivacidade = dados.modoPrivacidade;
+  }
+  if (dados.minutosParaDormir !== undefined) {
+    if (!minutosParaDormirValido(dados.minutosParaDormir)) {
+      throw dadosInvalidos();
+    }
+    parcial.minutosParaDormir = dados.minutosParaDormir;
+  }
+  if (dados.nuncaDormir !== undefined) {
+    const lista = dados.nuncaDormir;
+    if (!Array.isArray(lista) || !lista.every((item): item is ContaId => typeof item === 'string' && idContaValido(item))) {
+      throw dadosInvalidos();
+    }
+    parcial.nuncaDormir = [...new Set(lista as ContaId[])];
   }
   if (dados.meuNome !== undefined) {
     if (typeof dados.meuNome !== 'string') {
@@ -106,6 +129,15 @@ function interpretarArquivo(bruto: unknown): Preferencias {
   }
   if (typeof dados.meuNome === 'string') {
     preferencias.meuNome = dados.meuNome.trim();
+  }
+  if (minutosParaDormirValido(dados.minutosParaDormir)) {
+    preferencias.minutosParaDormir = dados.minutosParaDormir;
+  }
+  if (Array.isArray(dados.nuncaDormir)) {
+    const contas = dados.nuncaDormir.filter(
+      (item): item is ContaId => typeof item === 'string' && idContaValido(item),
+    );
+    preferencias.nuncaDormir = [...new Set(contas)];
   }
   return preferencias;
 }

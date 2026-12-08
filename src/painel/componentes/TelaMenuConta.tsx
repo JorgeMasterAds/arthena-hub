@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import * as RadioGroupPrimitive from '@radix-ui/react-radio-group';
 import type { LucideIcon } from 'lucide-react';
-import { ArrowLeft, Check, Eraser, ImagePlus, Palette, Pencil, RefreshCw, Trash, Undo2 } from 'lucide-react';
+import { ArrowLeft, Check, Eraser, ImagePlus, Moon, Palette, Pencil, RefreshCw, Trash, Undo2 } from 'lucide-react';
 import { LIMITE_NOME_CONTA, PALETA_CORES, hexDaCor, plataformaDaConta, rotuloDaCor, validarNomeConta } from '../../core/contas';
 import { aplicarPlataformaDoTema, plataformaDoTema } from '../lib/tema-plataforma';
-import type { Conta, CorConta } from '../../core/tipos';
+import type { Conta, ContaId, CorConta } from '../../core/tipos';
 import { avisar } from '../lib/avisos';
 import { cn } from '../lib/utils';
 import { resultadoSeguro } from '../ponte';
@@ -17,10 +17,12 @@ type Passo = 'lista' | 'renomear' | 'cor' | 'limparCache' | 'remover' | 'usarFot
 
 /** Uma opção da lista. O nome vira o data-testid (menu-conta-<nome>). A ação roda ao escolher a opção. */
 interface ItemLista {
-  nome: 'renomear' | 'trocarFoto' | 'usarFotoDoWhatsApp' | 'cor' | 'reconectar' | 'limparCache' | 'remover';
+  nome: 'renomear' | 'trocarFoto' | 'usarFotoDoWhatsApp' | 'cor' | 'reconectar' | 'nuncaDormir' | 'limparCache' | 'remover';
   rotulo: string;
   icone: LucideIcon;
   perigo?: boolean;
+  /** Opção de ligar e desligar: true mostra o sinal de marcado. */
+  marcado?: boolean;
   aoEscolher: () => void;
 }
 
@@ -43,6 +45,8 @@ export function TelaMenuConta({ contaId }: { contaId: string }) {
   const [ocupado, setOcupado] = useState(false);
   const [nome, setNome] = useState('');
   const [erroNome, setErroNome] = useState<string | null>(null);
+  /** Contas com "Nunca dormir" (modo dormir). null enquanto as preferências não chegaram. */
+  const [nuncaDormir, setNuncaDormir] = useState<ContaId[] | null>(null);
 
   useEffect(() => {
     void resultadoSeguro(window.arthenaZap.painel.estado()).then((r) => {
@@ -52,6 +56,12 @@ export function TelaMenuConta({ contaId }: { contaId: string }) {
       setNome(achada?.nome ?? '');
     });
   }, [contaId]);
+
+  useEffect(() => {
+    void resultadoSeguro(window.arthenaZap.preferencias.obter()).then((r) => {
+      if (r.ok) setNuncaDormir(r.dados.nuncaDormir);
+    });
+  }, []);
 
   // A janela do menu é separada e não recebe o estado do painel: segue a plataforma da própria conta.
   const plataformaTema = conta === null ? null : plataformaDoTema(conta);
@@ -70,6 +80,17 @@ export function TelaMenuConta({ contaId }: { contaId: string }) {
   async function reconectar() {
     setOcupado(true);
     const r = await resultadoSeguro(window.arthenaZap.contas.reconectar(contaId));
+    setOcupado(false);
+    if (r.ok) fechar();
+    else avisar('erro', r.erro);
+  }
+
+  /** Liga ou desliga "Nunca dormir" nesta conta: ela fica sempre aberta e continua avisando mensagem nova. */
+  async function alternarNuncaDormir() {
+    if (nuncaDormir === null) return;
+    const lista = nuncaDormir.includes(contaId) ? nuncaDormir.filter((id) => id !== contaId) : [...nuncaDormir, contaId];
+    setOcupado(true);
+    const r = await resultadoSeguro(window.arthenaZap.preferencias.salvar({ nuncaDormir: lista }));
     setOcupado(false);
     if (r.ok) fechar();
     else avisar('erro', r.erro);
@@ -163,6 +184,17 @@ export function TelaMenuConta({ contaId }: { contaId: string }) {
     ...(conta.fotoPersonalizada === undefined || ehTelegram ? [] : [itemUsarFotoDoWhatsApp]),
     { nome: 'cor', rotulo: 'Trocar cor', icone: Palette, aoEscolher: () => setPasso('cor') },
     { nome: 'reconectar', rotulo: 'Reconectar', icone: RefreshCw, aoEscolher: () => void reconectar() },
+    ...(nuncaDormir === null
+      ? []
+      : [
+          {
+            nome: 'nuncaDormir' as const,
+            rotulo: 'Nunca dormir',
+            icone: Moon,
+            marcado: nuncaDormir.includes(contaId),
+            aoEscolher: () => void alternarNuncaDormir(),
+          },
+        ]),
     { nome: 'limparCache', rotulo: 'Limpar cache', icone: Eraser, aoEscolher: () => setPasso('limparCache') },
     { nome: 'remover', rotulo: rotuloRemover, icone: Trash, perigo: true, aoEscolher: () => setPasso('remover') },
   ];
@@ -187,7 +219,9 @@ export function TelaMenuConta({ contaId }: { contaId: string }) {
             <li key={item.nome} role="none">
               <button
                 type="button"
-                role="menuitem"
+                role={item.marcado === undefined ? 'menuitem' : 'menuitemcheckbox'}
+                aria-checked={item.marcado}
+                title={item.nome === 'nuncaDormir' ? 'A conta fica sempre aberta e continua avisando mensagem nova. Usa mais memória.' : undefined}
                 data-testid={`menu-conta-${item.nome}`}
                 disabled={ocupado}
                 onClick={item.aoEscolher}
@@ -198,6 +232,7 @@ export function TelaMenuConta({ contaId }: { contaId: string }) {
               >
                 <item.icone className="size-4 shrink-0" aria-hidden="true" />
                 <span className="truncate">{item.rotulo}</span>
+                {item.marcado ? <Check className="ml-auto size-4 shrink-0 text-primary" aria-hidden="true" /> : null}
               </button>
             </li>
           ))}

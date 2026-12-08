@@ -1,3 +1,4 @@
+import { textosDeBuscaDoTelefone } from '../../../core/crm';
 import type { LeadCrm } from '../../../core/tipos';
 
 /** Ações de escrita no CRM. Cada uma passa por um diálogo de escolha e depois pela ConfirmarAcao. */
@@ -49,17 +50,18 @@ const DIGITOS_MINIMOS_TELEFONE = 4;
 
 /**
  * Filtro do Kanban: nome e etiquetas sem acento e sem diferença de maiúsculas; telefone pelos dígitos, então
- * "(11) 98765" acha "5511987650001". Busca vazia devolve todos.
+ * "(11) 98765" acha "5511987650001". Número completo acha também a outra forma do celular, com ou sem o 9 depois
+ * do DDD ("11 98765-0001" acha "551187650001"), como no resto do app. Busca vazia devolve todos.
  */
 export function filtrarLeadsDoKanban(leads: LeadCrm[], busca: string): LeadCrm[] {
   const termo = normalizarBusca(busca.trim());
   if (termo === '') return leads;
   const digitos = busca.replace(/\D/g, '');
-  const buscaTelefone = digitos.length >= DIGITOS_MINIMOS_TELEFONE;
-  return leads.filter(
-    (lead) =>
-      normalizarBusca(lead.nome).includes(termo) ||
-      lead.etiquetas.some((etiqueta) => normalizarBusca(etiqueta).includes(termo)) ||
-      (buscaTelefone && (lead.telefone ?? '').replace(/\D/g, '').includes(digitos)),
-  );
+  const formas = digitos.length >= DIGITOS_MINIMOS_TELEFONE ? [digitos, ...textosDeBuscaDoTelefone(digitos)] : [];
+  return leads.filter((lead) => {
+    if (normalizarBusca(lead.nome).includes(termo)) return true;
+    if (lead.etiquetas.some((etiqueta) => normalizarBusca(etiqueta).includes(termo))) return true;
+    const telefone = (lead.telefone ?? '').replace(/\D/g, '');
+    return telefone !== '' && formas.some((forma) => telefone.includes(forma));
+  });
 }

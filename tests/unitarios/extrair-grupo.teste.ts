@@ -218,6 +218,36 @@ describe('Extrair grupo: serviço', () => {
     assert.equal(m.gravados[0].conteudo.split('\r\n').filter((linha) => linha !== '').length, 4);
   });
 
+  it('linha carregada aos poucos: mesma pessoa sai uma vez, com nome e telefone', async () => {
+    const m = montar({
+      passos: [
+        {
+          ok: true,
+          participantes: [
+            { nome: 'Bia Exemplo', telefone: '' },
+            { nome: '', telefone: '5511900000009' },
+          ],
+          fim: false,
+        },
+        {
+          ok: true,
+          participantes: [
+            { nome: 'Bia Exemplo', telefone: '5511900000008' },
+            { nome: 'Caio Exemplo', telefone: '5511900000009' },
+            { nome: 'Bia Exemplo', telefone: '' },
+          ],
+          fim: true,
+        },
+      ],
+    });
+    const resultado = await criarServicoExtracaoGrupo(m.deps).extrair('c1');
+    assert.equal(resultado.total, 2);
+    assert.equal(resultado.comTelefone, 2);
+    const linhas = m.gravados[0].conteudo.split('\r\n').filter((linha) => linha !== '');
+    assert.ok(linhas.some((linha) => linha.startsWith('Bia Exemplo,55 11 90000-0008')));
+    assert.ok(linhas.some((linha) => linha.startsWith('Caio Exemplo,55 11 90000-0009')));
+  });
+
   it('cancelar o diálogo de salvar não grava nada', async () => {
     const m = montar({ caminho: null });
     const resultado = await criarServicoExtracaoGrupo(m.deps).extrair('c1');

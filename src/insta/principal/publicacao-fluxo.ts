@@ -26,6 +26,15 @@ const MENSAGEM_ABERTURA: Record<TipoPublicacao, string> = {
   story: 'Abri o Instagram em Modo celular. Toque em + ou em Seu story e escolha a galeria: o arquivo entra sozinho. A legenda já está copiada.',
 };
 
+/**
+ * Aviso de abertura. Sem legenda nada é copiado: o aviso não pode dizer que a legenda está copiada, senão a pessoa cola
+ * no Instagram o texto antigo que estava na área de transferência.
+ */
+export function mensagemDeAbertura(tipo: TipoPublicacao, temLegenda: boolean): string {
+  const mensagem = MENSAGEM_ABERTURA[tipo];
+  return temLegenda ? mensagem : mensagem.replace('A legenda já está copiada.', 'Sem legenda: nada foi copiado.');
+}
+
 const MENSAGEM_PRONTOS =
   'Arquivos prontos no Instagram. Confira a legenda e os arquivos e clique em Compartilhar. O app não publica sozinho.';
 const MENSAGEM_ABA_FECHADA = 'A aba do Instagram foi fechada antes de o arquivo entrar. Use Abrir no Instagram de novo.';
@@ -203,12 +212,13 @@ export function criarFluxoPublicacao(deps: DepsFluxoPublicacao): FluxoPublicacao
       if (conteudo === null) {
         throw new ErroApp('Não consegui abrir uma aba do Instagram. Feche uma aba e tente de novo.', 'LIMITE_ABAS');
       }
-      if (pedido.legenda.trim() !== '') deps.copiarTexto(pedido.legenda);
+      const temLegenda = pedido.legenda.trim() !== '';
+      if (temLegenda) deps.copiarTexto(pedido.legenda);
       deps.emitir({
         contaId: pedido.contaId,
         registroId: pedido.registroId,
         etapa: 'procurando',
-        mensagem: MENSAGEM_ABERTURA[pedido.tipo],
+        mensagem: mensagemDeAbertura(pedido.tipo, temLegenda),
       });
       buscarCampo(conteudo, pedido);
     },
