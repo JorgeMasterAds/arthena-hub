@@ -7,6 +7,7 @@ import {
   MINUTOS_PARA_DORMIR_PADRAO,
   OPCOES_MINUTOS_PARA_DORMIR,
   deveDormir,
+  migrarMinutosParaDormir,
   minutosParaDormirValido,
   rotuloMinutosParaDormir,
   type EntradaDeveDormir,
@@ -80,10 +81,11 @@ describe('modo dormir: regra deveDormir', () => {
 });
 
 describe('modo dormir: opções da tela', () => {
-  it('padrão de 10 minutos, entre as opções, e Desligado é 0', () => {
-    assert.equal(MINUTOS_PARA_DORMIR_PADRAO, 10);
+  it('padrão de 2 horas, entre as opções, e Desligado é 0', () => {
+    assert.equal(MINUTOS_PARA_DORMIR_PADRAO, 120);
     assert.ok(OPCOES_MINUTOS_PARA_DORMIR.includes(MINUTOS_PARA_DORMIR_PADRAO));
     assert.ok(OPCOES_MINUTOS_PARA_DORMIR.includes(0));
+    assert.deepEqual([...OPCOES_MINUTOS_PARA_DORMIR], [0, 30, 60, 120, 240, 480]);
   });
 
   it('só aceita as opções da tela', () => {
@@ -96,9 +98,20 @@ describe('modo dormir: opções da tela', () => {
 
   it('rótulos simples', () => {
     assert.equal(rotuloMinutosParaDormir(0), 'Desligado');
-    assert.equal(rotuloMinutosParaDormir(5), '5 min');
-    assert.equal(rotuloMinutosParaDormir(10), '10 min');
-    assert.equal(rotuloMinutosParaDormir(60), '1 hora');
+    assert.equal(rotuloMinutosParaDormir(30), '30 min');
+    assert.equal(rotuloMinutosParaDormir(60), '1 h');
+    assert.equal(rotuloMinutosParaDormir(120), '2 h');
+    assert.equal(rotuloMinutosParaDormir(480), '8 h');
+  });
+
+  it('migração: 10 (padrão antigo) vira 120; 5 e 15 viram 30; opção válida fica; resto é ignorado', () => {
+    assert.equal(migrarMinutosParaDormir(10), 120);
+    assert.equal(migrarMinutosParaDormir(5), 30);
+    assert.equal(migrarMinutosParaDormir(15), 30);
+    assert.equal(migrarMinutosParaDormir(60), 60);
+    assert.equal(migrarMinutosParaDormir(0), 0);
+    assert.equal(migrarMinutosParaDormir(7), null);
+    assert.equal(migrarMinutosParaDormir('10'), null);
   });
 });
 
@@ -214,9 +227,9 @@ function servicoNovo(conteudo?: string) {
 }
 
 describe('modo dormir: preferências guardadas', () => {
-  it('padrão: 10 minutos e nenhuma conta com "Nunca dormir"', () => {
+  it('padrão: 2 horas e nenhuma conta com "Nunca dormir"', () => {
     const { servico } = servicoNovo();
-    assert.equal(servico.obter().minutosParaDormir, 10);
+    assert.equal(servico.obter().minutosParaDormir, 120);
     assert.deepEqual(servico.obter().nuncaDormir, []);
   });
 
@@ -242,13 +255,16 @@ describe('modo dormir: preferências guardadas', () => {
     };
     assert.equal(codigo(() => servico.salvar({ minutosParaDormir: 7 })), 'DADOS_INVALIDOS');
     assert.equal(codigo(() => servico.salvar({ nuncaDormir: ['x'] as ContaId[] })), 'DADOS_INVALIDOS');
-    assert.equal(servico.obter().minutosParaDormir, 10);
+    assert.equal(servico.obter().minutosParaDormir, 120);
   });
 
   it('arquivo antigo, sem os campos novos, usa os padrões; valor estranho volta ao padrão', () => {
-    assert.equal(servicoNovo('{"painelADireita":true}').servico.obter().minutosParaDormir, 10);
+    assert.equal(servicoNovo('{"painelADireita":true}').servico.obter().minutosParaDormir, 120);
     const estranho = servicoNovo(`{"minutosParaDormir":7,"nuncaDormir":["${OUTRA}","x"]}`).servico.obter();
-    assert.equal(estranho.minutosParaDormir, 10);
+    assert.equal(estranho.minutosParaDormir, 120);
+    assert.equal(servicoNovo('{"minutosParaDormir":10}').servico.obter().minutosParaDormir, 120);
+    assert.equal(servicoNovo('{"minutosParaDormir":15}').servico.obter().minutosParaDormir, 30);
+    assert.equal(servicoNovo('{"minutosParaDormir":60}').servico.obter().minutosParaDormir, 60);
     assert.deepEqual(estranho.nuncaDormir, [OUTRA]);
   });
 });

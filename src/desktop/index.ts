@@ -890,13 +890,22 @@ async function iniciar(): Promise<void> {
     }
     // A etapa também muda no CRM sem o contato mudar (mover, ganho): refaz a consulta da conta ativa de tempos em tempos.
     // A nota segue o mesmo ritmo: uma recarga da página do WhatsApp apaga o chip até a próxima passada.
-    const relogioDoChip = setInterval(() => {
+    const atualizarChipsDaContaAtiva = (): void => {
       const ativa = contaAtivaId();
       if (ativa !== null) {
         void atualizarEstadoDoLead(ativa);
         void atualizarNotaRapida(ativa);
       }
+    };
+    // Com o Hub minimizado ou escondido ninguém vê o chip: a passada é pulada (poupa a página e o Nexus) e refeita assim
+    // que a janela volta, para o chip não aparecer velho.
+    const janelaVisivel = (): boolean =>
+      !janelas.janela.isDestroyed() && janelas.janela.isVisible() && !janelas.janela.isMinimized();
+    const relogioDoChip = setInterval(() => {
+      if (janelaVisivel()) atualizarChipsDaContaAtiva();
     }, 60_000);
+    janelas.janela.on('restore', atualizarChipsDaContaAtiva);
+    janelas.janela.on('show', atualizarChipsDaContaAtiva);
     app.on('before-quit', () => clearInterval(relogioDoChip));
     // Não lidas: a conta soma o maior entre o título da página e a contagem lida pela página do WhatsApp.
     const avisosDeMensagem = new Set<Notification>();

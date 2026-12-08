@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from '
 import { basename, dirname, join } from 'node:path';
 import { idContaValido } from '../core/contas';
 import { ErroApp } from '../core/erros';
-import { MINUTOS_PARA_DORMIR_PADRAO, minutosParaDormirValido } from '../core/modo-dormir';
+import { MINUTOS_PARA_DORMIR_PADRAO, migrarMinutosParaDormir, minutosParaDormirValido } from '../core/modo-dormir';
 import { LIMITE_MEU_NOME } from '../core/respostas';
 import type { ContaId, Preferencias } from '../core/tipos';
 import type { Caminhos } from './caminhos';
@@ -130,8 +130,9 @@ function interpretarArquivo(bruto: unknown): Preferencias {
   if (typeof dados.meuNome === 'string') {
     preferencias.meuNome = dados.meuNome.trim();
   }
-  if (minutosParaDormirValido(dados.minutosParaDormir)) {
-    preferencias.minutosParaDormir = dados.minutosParaDormir;
+  const minutosMigrados = migrarMinutosParaDormir(dados.minutosParaDormir);
+  if (minutosMigrados !== null) {
+    preferencias.minutosParaDormir = minutosMigrados;
   }
   if (Array.isArray(dados.nuncaDormir)) {
     const contas = dados.nuncaDormir.filter(

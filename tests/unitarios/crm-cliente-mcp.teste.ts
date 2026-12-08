@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { criarClienteMcp, lerCorpoRpc } from '../../src/core/cliente-mcp';
+import { criarClienteMcp, lerCorpoRpc, mensagemDeHttp } from '../../src/core/cliente-mcp';
 import { criarLimitador } from '../../src/core/limite-chamadas';
 
 const TOKEN_FICTICIO = 'teste-token';
@@ -219,7 +219,7 @@ describe('cliente MCP: formatos de resposta', () => {
     assert.deepEqual(resposta, { ok: false, mensagem: 'O servidor MCP recusou a chamada: Failed to search leads' });
   });
 
-  it('HTTP 500 com detalhe em JSON mostra o detalhe', async () => {
+  it('HTTP 500 vira "fora do ar" em português simples, sem o detalhe técnico', async () => {
     const servidor = servidorFalso(({ metodo, corpo }) => {
       if (metodo === 'tools/call') {
         return json({ error: 'Banco indisponível' }, 500);
@@ -228,7 +228,40 @@ describe('cliente MCP: formatos de resposta', () => {
     });
     const cliente = criarClienteMcp({ url: URL_TESTE, bearer: TOKEN_FICTICIO, fetch: servidor.fetch });
     const resposta = await cliente.chamarFerramenta('search_leads', {});
-    assert.deepEqual(resposta, { ok: false, mensagem: 'O servidor MCP respondeu com erro (HTTP 500): Banco indisponível' });
+    assert.deepEqual(resposta, { ok: false, mensagem: 'O Nexus está fora do ar agora. Tente de novo em alguns minutos.' });
+  });
+});
+
+describe('cliente MCP: mensagem de erro HTTP em português simples', () => {
+  it('405 vira "fora do ar ou mudou o endereço"', async () => {
+    const cliente = criarClienteMcp({ url: URL_TESTE, bearer: TOKEN_FICTICIO, fetch: servidorFalso(() => json({ error: 'Method Not Allowed' }, 405)).fetch });
+    const resposta = await cliente.iniciar();
+    assert.deepEqual(resposta, {
+      ok: false,
+      mensagem: 'O Nexus está fora do ar ou mudou o endereço (erro 405). Tente de novo em alguns minutos.',
+    });
+  });
+
+  it('5xx vira "fora do ar agora"', () => {
+    for (const status of [500, 502, 503, 504]) {
+      assert.equal(mensagemDeHttp(status, ''), 'O Nexus está fora do ar agora. Tente de novo em alguns minutos.');
+    }
+  });
+
+  it('401 e 403 viram "chave não aceita"', () => {
+    for (const status of [401, 403]) {
+      assert.equal(mensagemDeHttp(status, ''), 'A chave do Nexus não foi aceita. Confira em Configurações.');
+    }
+  });
+
+  it('403 pela chamada também mostra a mensagem da chave, sem o código TOKEN_RECUSADO', async () => {
+    const cliente = criarClienteMcp({ url: URL_TESTE, bearer: TOKEN_FICTICIO, fetch: servidorFalso(() => json({}, 403)).fetch });
+    assert.deepEqual(await cliente.iniciar(), { ok: false, mensagem: 'A chave do Nexus não foi aceita. Confira em Configurações.' });
+  });
+
+  it('outros erros mantêm o código e o detalhe do servidor', () => {
+    assert.equal(mensagemDeHttp(400, JSON.stringify({ error: 'Pedido ruim' })), 'O servidor MCP respondeu com erro (HTTP 400): Pedido ruim');
+    assert.equal(mensagemDeHttp(404, ''), 'O servidor MCP respondeu com erro (HTTP 404).');
   });
 });
 
@@ -239,7 +272,7 @@ describe('cliente MCP: falhas', () => {
     const resposta = await cliente.iniciar();
     assert.deepEqual(resposta, {
       ok: false,
-      mensagem: 'O servidor recusou o token (Bearer). Confira a chave salva e tente de novo.',
+      mensagem: 'A chave do Nexus não foi aceita. Confira em Configurações.',
       codigo: 'TOKEN_RECUSADO',
     });
     assert.equal(JSON.stringify(resposta).includes(TOKEN_FICTICIO), false);
@@ -274,7 +307,7 @@ describe('cliente MCP: falhas', () => {
       fetch: servidorFalso(() => json({ error: 'x' }, 403)).fetch,
     });
     const respostaSemPermissao = await semPermissao.iniciar();
-    assert.equal(!respostaSemPermissao.ok && respostaSemPermissao.mensagem.includes('403'), true);
+    assert.equal(!respostaSemPermissao.ok && respostaSemPermissao.mensagem.includes('chave do Nexus'), true);
     const muitas = criarClienteMcp({
       url: URL_TESTE,
       bearer: TOKEN_FICTICIO,

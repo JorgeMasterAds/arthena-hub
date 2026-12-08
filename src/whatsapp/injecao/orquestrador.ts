@@ -649,7 +649,13 @@ export function iniciarInjecao(): void {
       if (mutacoes.some((mutacao) => !noDaFaixa(mutacao.target))) debounce.acionar();
     }).observe(raiz, { childList: true, subtree: true });
     // O tempo passa sem mudança na página: o chip de falta de resposta é recalculado a cada minuto.
-    window.setInterval(atualizarChipsDaPagina, INTERVALO_FALTA_RESPOSTA_MS);
+    // Página escondida não precisa redesenhar o chip: ele é recalculado assim que ela aparece de novo.
+    window.setInterval(() => {
+      if (!document.hidden) atualizarChipsDaPagina();
+    }, INTERVALO_FALTA_RESPOSTA_MS);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) atualizarChipsDaPagina();
+    });
     document.addEventListener('contextmenu', aoBotaoDireito, true);
     document.addEventListener('click', aoClicarNoDocumento, true);
     document.addEventListener(

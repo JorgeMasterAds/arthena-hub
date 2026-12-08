@@ -72,7 +72,10 @@ export function iniciarModoVertical(aoMudar: () => void): void {
   window.addEventListener('resize', () => reconsultar.acionar());
   window.addEventListener('focus', () => reconsultar.acionar());
   document.addEventListener('visibilitychange', () => reconsultar.acionar());
-  window.setInterval(() => pedirModo(aoMudar), INTERVALO_PEDIDO_MODO_MS);
+  // Página escondida não pede a cada 5 s: ela pede de novo assim que aparece (visibilitychange, acima).
+  window.setInterval(() => {
+    if (!document.hidden) pedirModo(aoMudar);
+  }, INTERVALO_PEDIDO_MODO_MS);
   // Clique numa linha da lista abre a conversa: a tela vai para a conversa, mesmo que ela já estivesse aberta.
   document.addEventListener(
     'click',

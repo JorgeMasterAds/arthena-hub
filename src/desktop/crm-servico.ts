@@ -184,6 +184,10 @@ const LIMITE_BUSCA_TELEFONE = 100;
 const LIMITE_BUSCA_TELA = 50;
 /** Chave das listas que não são de uma conta (os projetos do Nexus). */
 const CHAVE_LISTAS_NEXUS = '_nexus';
+/** Texto do chip quando o projeto está escolhido mas o nome nunca chegou. Nunca se mostra o UUID. */
+const NOME_PROJETO_SEM_NOME = 'Projeto selecionado';
+/** Depois de falhar ao buscar a lista de projetos, espera este tempo antes de tentar de novo. */
+const PAUSA_APOS_FALHA_DE_PROJETOS_MS = 60_000;
 /** Por quanto tempo vale a ficha crua de um lead (get_lead). Ficha, negócio, tarefas e notas do mesmo lead a usam. */
 const VALIDADE_LEAD_BRUTO_MS = 30_000;
 /** Prefixo da chave da ficha crua no cache. */
@@ -369,6 +373,8 @@ export function criarServicoCrm(deps: DependenciasCrm): ServicoCrm {
    * e a leitura da conversa aberta pedem o mesmo lead ao mesmo tempo: sem isto, cada um gastava as próprias chamadas do limite.
    */
   const buscasEmAndamento = new Map<string, { promessa: Promise<LeadDaConversa>; deFundo: boolean }>();
+  /** Instante até o qual a lista de projetos não é pedida de novo, depois de uma falha (Nexus fora do ar). */
+  let semListaDeProjetosAte = 0;
   /** Busca de projetos em andamento: quem pede enquanto ela roda espera a mesma resposta. */
   let buscaProjetosEmAndamento: Promise<ProjetoCrm[]> | null = null;
   /** Buscas da ficha crua do lead em andamento, por projeto e lead. Chamadas simultâneas esperam a mesma. */
@@ -380,6 +386,7 @@ export function criarServicoCrm(deps: DependenciasCrm): ServicoCrm {
     clienteAtual = null;
     clienteDeFundoAtual = null;
     chaveRecusada = false;
+    semListaDeProjetosAte = 0;
   }
 
   async function lerConfiguracao(): Promise<ConfiguracaoCrmSalva> {
@@ -714,20 +721,53 @@ export function criarServicoCrm(deps: DependenciasCrm): ServicoCrm {
     return { cfg, bearer };
   }
 
-  /** Projetos do Nexus, direto do servidor. Guarda a lista no cache para o chip usar o nome. */
+  /** Guarda em crm.json o nome dos projetos que chegaram, para mostrar o nome mesmo com o Nexus fora do ar. */
+  async function guardarNomesDosProjetos(projetos: ProjetoCrm[]): Promise<void> {
+    try {
+      const novos = projetos.filter((projeto) => projeto.nome !== '');
+      const guardados = (await lerConfiguracao()).nomesProjetos;
+      // Só grava quando algum nome é novo ou mudou: a lista chega muitas vezes e o arquivo não deve ser regravado à toa.
+      if (novos.every((projeto) => guardados[projeto.id] === projeto.nome)) {
+        return;
+      }
+      await alterarJson<unknown>(arquivo, configuracaoPadrao(), (atual) => {
+        const cfg = lerConfiguracaoSalva(atual);
+        const nomes = { ...cfg.nomesProjetos };
+        for (const projeto of novos) {
+          nomes[projeto.id] = projeto.nome;
+        }
+        return { ...cfg, nomesProjetos: nomes };
+      });
+    } catch {
+      // O nome guardado é só um reforço: se não gravar, o painel segue com o nome que veio do servidor.
+    }
+  }
+
+  /** Projetos do Nexus, direto do servidor. Guarda a lista no cache e os nomes no disco para o chip usar o nome. */
   async function buscarProjetos(cliente: ClienteMcp): Promise<ProjetoCrm[]> {
     const projetos = lerListaDeProjetos(await chamarNexus(cliente, 'list_projects', {}));
     cache.guardarLista(CHAVE_LISTAS_NEXUS, 'projetos', projetos);
+    await guardarNomesDosProjetos(projetos);
     return projetos;
   }
 
-  /** Nome do projeto para o chip. Se a lista não puder ser lida, mostra o próprio id. */
-  async function nomeDoProjeto(cliente: ClienteMcp, id: string): Promise<string> {
+  /**
+   * Nome do projeto para o chip. Se a lista não puder ser lida, usa o nome guardado em crm.json; sem nome nenhum,
+   * mostra "Projeto selecionado". Nunca devolve o id (UUID) cru.
+   */
+  async function nomeDoProjeto(cliente: ClienteMcp, id: string, cfg: ConfiguracaoCrmSalva): Promise<string> {
+    const guardado = cfg.nomesProjetos[id] ?? NOME_PROJETO_SEM_NOME;
+    const emCache = cache.obterLista<ProjetoCrm[]>(CHAVE_LISTAS_NEXUS, 'projetos');
+    // Nexus fora do ar: depois de uma falha, não tenta de novo por um tempo (o chip é lido a cada troca de conta e conversa).
+    if (emCache === undefined && agora() < semListaDeProjetosAte) {
+      return guardado;
+    }
     try {
-      const lista = cache.obterLista<ProjetoCrm[]>(CHAVE_LISTAS_NEXUS, 'projetos') ?? (await buscarProjetos(cliente));
-      return lista.find((projeto) => projeto.id === id)?.nome ?? id;
+      const lista = emCache ?? (await buscarProjetos(cliente));
+      return lista.find((projeto) => projeto.id === id)?.nome ?? guardado;
     } catch {
-      return id;
+      semListaDeProjetosAte = agora() + PAUSA_APOS_FALHA_DE_PROJETOS_MS;
+      return guardado;
     }
   }
 
@@ -1041,9 +1081,14 @@ export function criarServicoCrm(deps: DependenciasCrm): ServicoCrm {
         preset: dados.preset,
         urlMcp,
         projetoPorConta,
+        nomesProjetos: {},
         mapa: completarMapa(dados.mapa, mapaDoPreset(dados.preset)),
       };
-      await alterarJson<unknown>(arquivo, configuracaoPadrao(), () => cfg);
+      // Os nomes de projeto já guardados continuam valendo: não são campo da tela.
+      await alterarJson<unknown>(arquivo, configuracaoPadrao(), (atual) => ({
+        ...cfg,
+        nomesProjetos: lerConfiguracaoSalva(atual).nomesProjetos,
+      }));
       esquecerEstado();
       return lerConfigCrm();
     },
@@ -1093,7 +1138,7 @@ export function criarServicoCrm(deps: DependenciasCrm): ServicoCrm {
       const projeto = projetoDaConta(cfg, contaId);
       if (projeto !== null) {
         const { cliente } = await exigirCliente();
-        return { tipo: 'projeto', id: projeto, nome: await nomeDoProjeto(cliente, projeto) };
+        return { tipo: 'projeto', id: projeto, nome: await nomeDoProjeto(cliente, projeto, cfg) };
       }
       return cfg.projetoPorConta[contaId] === VALOR_SEM_CRM ? { tipo: 'sem-crm' } : { tipo: 'escolher-projeto' };
     },

@@ -75,8 +75,10 @@ export interface MensagemRpc {
 
 const MENSAGEM_SEM_CONEXAO = 'Não consegui conectar ao servidor MCP. Confira a URL e a conexão com a internet.';
 const MENSAGEM_TEMPO_LIMITE = 'O servidor MCP não respondeu a tempo. Confira a conexão e tente de novo.';
-const MENSAGEM_TOKEN_RECUSADO = 'O servidor recusou o token (Bearer). Confira a chave salva e tente de novo.';
-const MENSAGEM_ACESSO_NEGADO = 'O servidor não liberou este acesso (403). Confira as permissões da chave.';
+const MENSAGEM_TOKEN_RECUSADO = 'A chave do Nexus não foi aceita. Confira em Configurações.';
+const MENSAGEM_ACESSO_NEGADO = 'A chave do Nexus não foi aceita. Confira em Configurações.';
+const MENSAGEM_ENDERECO_MUDOU = 'O Nexus está fora do ar ou mudou o endereço (erro 405). Tente de novo em alguns minutos.';
+const MENSAGEM_FORA_DO_AR = 'O Nexus está fora do ar agora. Tente de novo em alguns minutos.';
 const MENSAGEM_MUITAS_CHAMADAS = 'O servidor MCP recebeu chamadas demais (429). Tente de novo em um minuto.';
 const MENSAGEM_SESSAO_ENCERRADA = 'A sessão com o servidor MCP foi encerrada. Tente de novo.';
 const MENSAGEM_SEM_RESPOSTA = 'O servidor MCP não devolveu a resposta esperada.';
@@ -128,7 +130,15 @@ function detalheDeErroJson(corpo: string): string | null {
   }
 }
 
-function mensagemDeHttp(status: number, corpo: string): string {
+/**
+ * Mensagem em português simples para uma resposta de erro do servidor: chave recusada (401 e 403), endereço que não
+ * aceita mais o pedido (405) e servidor fora do ar (5xx). Os outros erros mostram o código e o detalhe que o servidor mandou.
+ */
+export function mensagemDeHttp(status: number, corpo: string): string {
+  if (status === 401) return MENSAGEM_TOKEN_RECUSADO;
+  if (status === 403) return MENSAGEM_ACESSO_NEGADO;
+  if (status === 405) return MENSAGEM_ENDERECO_MUDOU;
+  if (status >= 500) return MENSAGEM_FORA_DO_AR;
   const detalhe = detalheDeErroJson(corpo);
   return `O servidor MCP respondeu com erro (HTTP ${status})${detalhe === null ? '.' : `: ${detalhe}`}`;
 }

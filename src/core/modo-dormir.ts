@@ -7,20 +7,33 @@ import type { ContaId } from './tipos';
  */
 
 /** Minutos sem uso até a conta dormir, quando a pessoa ainda não escolheu. */
-export const MINUTOS_PARA_DORMIR_PADRAO = 10;
+export const MINUTOS_PARA_DORMIR_PADRAO = 120;
 
 /** Opções da tela de Configurações, em minutos. 0 é "Desligado": nenhuma conta dorme. */
-export const OPCOES_MINUTOS_PARA_DORMIR: readonly number[] = [0, 5, 10, 15, 30, 60];
+export const OPCOES_MINUTOS_PARA_DORMIR: readonly number[] = [0, 30, 60, 120, 240, 480];
 
 /** Valor aceito para o tempo até dormir: só as opções da tela. */
 export function minutosParaDormirValido(valor: unknown): valor is number {
   return typeof valor === 'number' && OPCOES_MINUTOS_PARA_DORMIR.includes(valor);
 }
 
-/** Texto de uma opção do tempo até dormir: "Desligado", "5 min" ou "1 hora". */
+/**
+ * Valor salvo por versões antigas que a tela não oferece mais. O 10 era o padrão antigo e nunca foi escolhido pela
+ * pessoa, então vira o padrão novo. O 5 e o 15 eram escolhas de tempo curto: vão para a opção curta mais próxima.
+ * Qualquer outro valor fora das opções é ignorado (volta ao padrão).
+ */
+export function migrarMinutosParaDormir(valor: unknown): number | null {
+  if (minutosParaDormirValido(valor)) return valor;
+  if (valor === 10) return MINUTOS_PARA_DORMIR_PADRAO;
+  if (valor === 5 || valor === 15) return 30;
+  return null;
+}
+
+/** Texto de uma opção do tempo até dormir: "Desligado", "30 min", "1 h" ou "2 h". */
 export function rotuloMinutosParaDormir(minutos: number): string {
   if (minutos <= 0) return 'Desligado';
-  if (minutos === 60) return '1 hora';
+  if (minutos < 60) return `${minutos} min`;
+  if (minutos % 60 === 0) return `${minutos / 60} h`;
   return `${minutos} min`;
 }
 

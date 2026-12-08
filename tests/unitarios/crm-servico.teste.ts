@@ -650,6 +650,38 @@ describe('CRM: projeto por número e chip do painel', () => {
     assert.deepEqual(await servico.situacaoChip('c3'), { tipo: 'sem-crm' });
   });
 
+  it('chip: com o Nexus fora do ar (405) mostra o nome guardado, ou "Projeto selecionado", nunca o UUID', async () => {
+    const UUID = '894ad93a-ca72-44b1-9b27-0123456789ab';
+    let agora = 1_000_000;
+    const { servico, pasta } = await criar('5511999999999', true, { relogio: () => agora });
+    await configurar(servico, { c1: UUID });
+    // Sem nome guardado e com o Nexus fora do ar: texto neutro, sem UUID.
+    globalThis.fetch = (async () => json({ error: 'Method Not Allowed' }, 405)) as typeof fetch;
+    assert.deepEqual(await servico.situacaoChip('c1'), { tipo: 'projeto', id: UUID, nome: 'Projeto selecionado' });
+    // Com o Nexus fora do ar, a lista não é pedida de novo por 1 minuto.
+    let chamadas = 0;
+    globalThis.fetch = (async () => {
+      chamadas++;
+      return json({ error: 'Method Not Allowed' }, 405);
+    }) as typeof fetch;
+    assert.equal((await servico.situacaoChip('c1')).tipo, 'projeto');
+    assert.equal(chamadas, 0);
+    agora += 61_000;
+    // Nexus no ar: o nome chega e fica guardado em crm.json (sem segredo).
+    servidorSimulado(TODAS_FERRAMENTAS, { list_projects: () => ({ projects: [{ id: UUID, name: 'Rauber Lançamentos' }] }) });
+    assert.deepEqual(await servico.situacaoChip('c1'), { tipo: 'projeto', id: UUID, nome: 'Rauber Lançamentos' });
+    const arquivo = await readFile(join(pasta, 'dados', 'integracoes', 'crm.json'), 'utf8');
+    assert.deepEqual(JSON.parse(arquivo).nomesProjetos, { [UUID]: 'Rauber Lançamentos' });
+    assert.equal(arquivo.includes(TOKEN), false);
+    // Salvar a configuração de novo não apaga o nome guardado.
+    await configurar(servico, { c1: UUID });
+    assert.deepEqual(JSON.parse(await readFile(join(pasta, 'dados', 'integracoes', 'crm.json'), 'utf8')).nomesProjetos, { [UUID]: 'Rauber Lançamentos' });
+    // Nexus cai de novo (cache de memória vazio): usa o nome guardado.
+    agora += 61_000;
+    globalThis.fetch = (async () => json({ error: 'Method Not Allowed' }, 405)) as typeof fetch;
+    assert.deepEqual(await servico.situacaoChip('c1'), { tipo: 'projeto', id: UUID, nome: 'Rauber Lançamentos' });
+  });
+
   it('chip: depois de uma recusa de chave que não se resolve, mostra chave-recusada', async () => {
     const { servico } = await criar('5511999999999', true, { detectarNexus: async () => null });
     await configurar(servico);

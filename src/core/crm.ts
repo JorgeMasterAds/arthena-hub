@@ -130,6 +130,8 @@ export interface ConfiguracaoCrmSalva {
   preset: PresetCrm;
   urlMcp: string;
   projetoPorConta: Record<ContaId, string | null>;
+  /** Nome de cada projeto já visto (id do projeto para nome). Serve para mostrar o nome com o Nexus fora do ar. Sem segredo. */
+  nomesProjetos: Record<string, string>;
   mapa: MapaCrm;
 }
 
@@ -334,7 +336,7 @@ export function montarArgumentos(
 }
 
 export function configuracaoPadrao(): ConfiguracaoCrmSalva {
-  return { preset: 'nexus-metrics', urlMcp: '', projetoPorConta: {}, mapa: mapaDoPreset('nexus-metrics') };
+  return { preset: 'nexus-metrics', urlMcp: '', projetoPorConta: {}, nomesProjetos: {}, mapa: mapaDoPreset('nexus-metrics') };
 }
 
 /** Lê a configuração salva. Tudo que estiver fora do formato volta ao padrão, campo a campo. */
@@ -349,10 +351,20 @@ export function lerConfiguracaoSalva(bruto: unknown): ConfiguracaoCrmSalva {
       projetoPorConta[contaId] = texto(projeto);
     }
   }
+  const nomesProjetos: Record<string, string> = {};
+  if (ehObjeto(bruto.nomesProjetos)) {
+    for (const [id, nome] of Object.entries(bruto.nomesProjetos)) {
+      const limpo = texto(nome);
+      if (limpo !== null) {
+        nomesProjetos[id] = limpo;
+      }
+    }
+  }
   return {
     preset,
     urlMcp: typeof bruto.urlMcp === 'string' ? bruto.urlMcp.trim() : '',
     projetoPorConta,
+    nomesProjetos,
     mapa: completarMapa(bruto.mapa, mapaDoPreset(preset)),
   };
 }
