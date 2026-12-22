@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WhatsApp simulado</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; font-family: Arial, Helvetica, sans-serif; background: #efeae2; }
+    #app { display: flex; height: 100%; }
+    #barra-icones { flex: 0 0 64px; width: 64px; background: #f0f2f5; border-right: 1px solid #d1d7db; }
+    #lateral { width: 260px; background: #ffffff; border-right: 1px solid #d1d7db; padding: 12px; }
+    #lateral ul { list-style: none; margin: 0; padding: 0; }
+    #lateral li + li { margin-top: 8px; }
+    #lateral .item-contato { width: 100%; padding: 10px; border: 1px solid #d1d7db; background: #ffffff; cursor: pointer; font: inherit; }
+    #main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    #main > header { background: #f0f2f5; padding: 12px 16px; border-bottom: 1px solid #d1d7db; }
+    #mensagens { flex: 1; padding: 16px; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+    .message-in { align-self: flex-start; background: #ffffff; padding: 8px 12px; border-radius: 8px; max-width: 60%; }
+    .message-out { align-self: flex-end; background: #d9fdd3; padding: 8px 12px; border-radius: 8px; max-width: 60%; }
+    #main > footer { display: flex; gap: 8px; padding: 10px 16px; background: #f0f2f5; align-items: center; }
+    #composer { flex: 1; min-height: 40px; padding: 10px; background: #ffffff; border-radius: 8px; border: 1px solid #d1d7db; white-space: pre-wrap; }
+    footer button { padding: 10px 14px; cursor: pointer; font: inherit; }
+    #side header { padding: 8px 12px; background: #f0f2f5; }
+    #side img { display: block; width: 40px; height: 40px; }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div id="barra-icones"><span data-testid="navbar-primary-section"></span></div>
+    <aside id="lateral">
+      <div id="side">
+        <header><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAIAAAADnC86AAAAj0lEQVR4nO3YwQmAMAwF0Czjai7sFB7EFTwIIjU2DWnzCwn8c15OJb+0H6cqy7ay0c4hC2ZZQoC1ZDtfgy2qaPOwnRR5Bu6r/tklPEJlbfJRv/YE8Gi1sMlTfdtQ2FN97IT9YH/1TsIJJ9wPjvdyhYTjXSDIYy/kXY2sMMjShqypyGLexa5PnvXzpX0J7ZwLcrdjR23rBfUAAAAASUVORK5CYII=" width="40" height="40" alt="Foto de teste"></header>
+      </div>
+      <div id="pane-side">
+        <ul>
+          <li role="listitem" class="item-contato" tabindex="0"><span title="Maria Teste">Maria Teste</span></li>
+          <li role="listitem" class="item-contato" tabindex="0"><span title="João Teste">João Teste</span></li>
+        </ul>
+      </div>
+    </aside>
+    <div id="main" role="application">
+      <header><span title="Maria Teste">Maria Teste</span></header>
+      <div id="mensagens">
+        <div class="message-in"><div data-pre-plain-text="[09:15, 13/10/2026] Maria Teste: "><span class="selectable-text">Oi, tudo bem?</span></div></div>
+        <div class="message-out"><div data-pre-plain-text="[09:16, 13/10/2026] Jorge: "><span class="selectable-text">Tudo certo por aqui.</span></div></div>
+      </div>
+      <footer>
+        <button type="button" aria-label="Emojis"><span data-icon="smiley"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 14c.8 1.2 2 1.8 3.5 1.8s2.7-.6 3.5-1.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span></button>
+        <button type="button" aria-label="Anexar"><span data-icon="attach-menu-plus"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span></button>
+        <div id="composer" contenteditable="true" role="textbox"></div>
+        <button type="button" aria-label="Gravar áudio"><span data-icon="ptt"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M6 11a6 6 0 0 0 12 0M12 17v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span></button>
+        <button type="button" data-testid="send" aria-label="Enviar">Enviar</button>
+      </footer>
+    </div>
+  </div>
+  <script>
+    (function () {
+      window.registrosTeclado = [];
+      document.addEventListener('keydown', function (evento) { window.registrosTeclado.push(evento.key); });
+      document.addEventListener('keypress', function (evento) { window.registrosTeclado.push(evento.key); });
+
+      window.envios = 0;
+      document.querySelector('[data-testid="send"]').addEventListener('click', function () {
+        window.envios++;
+      });
+
+      function criarLinha(classe, cabecalho, texto) {
+        var linha = document.createElement('div');
+        linha.className = classe;
+        var meta = document.createElement('div');
+        meta.setAttribute('data-pre-plain-text', cabecalho);
+        var span = document.createElement('span');
+        span.className = 'selectable-text';
+        span.textContent = texto;
+        meta.appendChild(span);
+        linha.appendChild(meta);
+        return linha;
+      }
+
+      window.abrirConversa = function (nome) {
+        var titulo = document.querySelector('#main header span[title]');
+        titulo.setAttribute('title', nome);
+        titulo.textContent = nome;
+        document.getElementById('mensagens').replaceChildren(
+          criarLinha('message-in', '[10:00, 13/10/2026] ' + nome + ': ', 'Mensagem de ' + nome),
+          criarLinha('message-out', '[10:01, 13/10/2026] Jorge: ', 'Resposta para ' + nome)
+        );
+      };
+
+      document.querySelectorAll('#lateral .item-contato').forEach(function (botao) {
+        botao.addEventListener('click', function () {
+          window.abrirConversa(botao.textContent.trim());
+        });
+      });
+
+      /**
+       * Abre um grupo de exemplo com as informações do grupo abertas (gaveta à direita). A lista de participantes
+       * rola e só desenha as linhas visíveis, como o WhatsApp Web. Participantes: "Você", nomes salvos (sem número)
+       * e números fictícios (+55 00 91111-xxxx) para quem não está salvo. Devolve o total de participantes.
+       */
+      window.abrirGrupoComInfo = function (quantos, comTelefone) {
+        var titulo = document.querySelector('#main header span[title]');
+        titulo.setAttribute('title', 'Grupo Exemplo');
+        titulo.textContent = 'Grupo Exemplo';
+        var mensagem = criarLinha('message-in', '[10:00, 13/10/2026] Pessoa: ', 'Mensagem no grupo');
+        mensagem.setAttribute('data-id', 'false_120363000000000000@g.us_ABCDEF_5500900000099@c.us');
+        document.getElementById('mensagens').replaceChildren(mensagem);
+        var pessoas = [{ nome: 'Você' }];
+        for (var i = 1; i < quantos; i++) {
+          pessoas.push(i <= comTelefone
+            ? { telefone: '+55 00 91111-' + String(i).padStart(4, '0') }
+            : { nome: 'Contato Exemplo ' + i });
+        }
+        var antiga = document.querySelector('[data-testid="drawer-right"]');
+        if (antiga) antiga.remove();
+        var gaveta = document.createElement('div');
+        gaveta.setAttribute('data-testid', 'drawer-right');
+        gaveta.style.cssText = 'position:fixed;right:0;top:0;width:280px;height:100vh;background:#fff;';
+        var rolagem = document.createElement('div');
+        rolagem.style.cssText = 'overflow-y:auto;height:200px;position:relative;';
+        var miolo = document.createElement('div');
+        miolo.style.cssText = 'position:relative;height:' + (pessoas.length * 40) + 'px;';
+        rolagem.appendChild(miolo);
+        gaveta.appendChild(rolagem);
+        document.body.appendChild(gaveta);
+        function desenhar() {
+          var primeira = Math.max(0, Math.floor(rolagem.scrollTop / 40) - 1);
+          var ultima = Math.min(pessoas.length, Math.ceil((rolagem.scrollTop + 200) / 40) + 1);
+          var linhas = [];
+          for (var j = primeira; j < ultima; j++) {
+            var linha = document.createElement('div');
+            linha.setAttribute('role', 'listitem');
+            linha.style.cssText = 'position:absolute;left:0;right:0;height:40px;top:' + (j * 40) + 'px;';
+            var span = document.createElement('span');
+            var texto = pessoas[j].nome || pessoas[j].telefone;
+            span.setAttribute('title', texto);
+            span.textContent = texto;
+            linha.appendChild(span);
+            linhas.push(linha);
+          }
+          miolo.replaceChildren.apply(miolo, linhas);
+        }
+        rolagem.addEventListener('scroll', desenhar);
+        desenhar();
+        return pessoas.length;
+      };
+
+      window.simularAudio = function (mime = 'audio/ogg; codecs=opus') {
+        var blob = new Blob([new Uint8Array(3000)], { type: mime });
+        return URL.createObjectURL(blob);
+      };
+
+      window.textoDoComposer = function () {
+        return document.getElementById('composer').textContent;
+      };
+    })();
+  </script>
+</body>
+</html>

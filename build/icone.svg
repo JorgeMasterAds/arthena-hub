@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <linearGradient id="fundo-base" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0B0F19"/>
+      <stop offset="50%" stop-color="#111827"/>
+      <stop offset="100%" stop-color="#090D16"/>
+    </linearGradient>
+    <radialGradient id="fundo-luz" cx="50%" cy="30%" r="65%">
+      <stop offset="0%" stop-color="#6366F1" stop-opacity="0.4"/>
+      <stop offset="55%" stop-color="#EC4899" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#0B0F19" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="asa-esq" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="55%" stop-color="#6366F1"/>
+      <stop offset="100%" stop-color="#4F46E5"/>
+    </linearGradient>
+    <linearGradient id="asa-dir" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#A855F7"/>
+      <stop offset="50%" stop-color="#EC4899"/>
+      <stop offset="100%" stop-color="#F43F5E"/>
+    </linearGradient>
+    <linearGradient id="ponte-centro" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="50%" stop-color="#818CF8"/>
+      <stop offset="100%" stop-color="#F43F5E"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1024" height="1024" rx="230" fill="url(#fundo-base)"/>
+  <rect width="1024" height="1024" rx="230" fill="url(#fundo-luz)"/>
+  <rect x="8" y="8" width="1008" height="1008" rx="224" stroke="rgba(255, 255, 255, 0.12)" stroke-width="8" fill="none"/>
+
+  <path d="M512 184 L260 760 C246 792 270 828 306 828 L404 828 C424 828 442 814 450 796 L512 648 L574 796 C582 814 600 828 620 828 L718 828 C754 828 778 792 764 760 L512 184 Z" fill="url(#asa-esq)"/>
+  <path d="M512 184 L764 760 C778 792 754 828 718 828 L620 828 C600 828 582 814 574 796 L512 648 L460 524 L512 400 L512 184 Z" fill="url(#asa-dir)"/>
+  <path d="M512 360 L590 536 L434 536 Z" fill="#0B0F19"/>
+  <path d="M374 610 L650 610 C668 610 680 628 672 646 L658 674 C652 686 640 694 626 694 L398 694 C384 694 372 686 366 674 L352 646 C344 628 356 610 374 610 Z" fill="url(#ponte-centro)"/>
+  <circle cx="512" cy="268" r="28" fill="#FFFFFF" opacity="0.95"/>
+</svg>
